@@ -173,7 +173,8 @@ def test_system_stats_endpoint(cfg):
     r = client.get("/system/stats/", headers=H(k))
     assert r.status_code == 200
     data = r.json()
-    assert data["version"] == "0.5.5"
+    from app_version import __version__
+    assert data["version"] == __version__
     assert "battery" in data
     assert "available" in data["battery"]
     assert "charging" in data["battery"]

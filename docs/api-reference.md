@@ -4,7 +4,7 @@ The OpenSMS REST API allows applications, backends, scripts, and AI agents to di
 
 - **Base URL**: `http://<DEVICE_IP>:9292` (Port default: `9292`, configurable in Settings)
 - **Content-Type**: `application/json`
-- **Current App Version**: `0.5.5`
+- **Current App Version**: `0.5.6`
 
 ---
 
@@ -224,7 +224,7 @@ Returns live gateway operational metrics, Sent Today counters, success rate perc
 ```json
 {
   "app": "OpenSMS",
-  "version": "0.5.5",
+  "version": "0.5.6",
   "metrics": {
     "sent_today": 142,
     "failed_today": 1,
@@ -311,7 +311,7 @@ Unauthenticated ping endpoint used by load balancers, container orchestrators, a
 {
   "status": "ok",
   "service": "OpenSMS",
-  "version": "0.5.5"
+  "version": "0.5.6"
 }
 ```
 

@@ -2,6 +2,34 @@
 
 ## Changes
 
+### 0.5.6 (2026-11-29)
+
+#### Complete App Modernization (Option A - Stages 0–7)
+- **Material 3 Design Tokens (`app/ui/tokens.py`)**: Unified 4dp base grid system, surface elevation ladder, and WCAG AA-compliant semantic colors for both Light and Dark modes.
+- **Dynamic Color Support**: Added opt-in support for Android 12+ dynamic wallpaper palette extraction (`app/services/dynamicColor.py`).
+- **Full Touch Target Accessibility**: All interactive buttons, chips, list items, and dialog actions now guarantee a minimum 48dp touch target size.
+- **Accessible Font Scaling**: Supports up to 200% system font scaling without breaking layout boundaries or truncating control labels.
+- **Edge-to-Edge System Bar Insets (`app/services/insets.py`)**: Replaced hardcoded status/navigation bar guesses with dynamic runtime window inset measurements, ensuring full compatibility with Android 15 (API 35) edge-to-edge requirements and camera display cutouts.
+- **Zero UI-Thread Blocking (`app/services/asyncRefresh.py`)**: Network interface discovery, home metrics computation, and CSV exports run on background worker threads with TTL caching, dropping UI thread stalls from 7.5s to 0ms.
+- **Security Hardening (`app/services/urlGuard.py`)**:
+  - Webhook SSRF Guard: Prevented webhooks from targeting loopback (`127.0.0.1`, `localhost`), link-local, or `0.0.0.0` addresses; disabled HTTP redirect following to prevent intranet exfiltration.
+  - APK Checksum Verification: Enforced SHA-256 hash validation on downloaded APK packages before triggering installation.
+  - Native Share Sheet Export: Switched CSV export to use Android's system share sheet (`ACTION_SEND`) instead of dumping plaintext to the clipboard.
+- **Motion, Shimmer & Reduced-Effects Mode (`app/ui/motion.py`)**:
+  - 0.25s cross-fade screen transitions.
+  - Shared loading shimmer pulse for skeleton rows.
+  - Automatic reduced-effects mode honoring system animation preferences or low-RAM devices with instant transitions and still skeletons.
+- **Leaner Build & APK Optimization**:
+  - Pruned 4 unneeded packages (`docutils`, `pygments`, `plyer`, `exceptiongroup`) from `buildozer.spec`.
+  - Lossless PNG optimization of app launcher and foreground icons.
+  - Excluded build-only assets from bundled APK assets.
+- **Layout & Interaction Bug Fixes**:
+  - Fixed button clipping in Gateway Hero Card and API Keys screen on compact mobile screens.
+  - Resolved TopAppBar icon collision where hamburger menu and back arrow were shown simultaneously.
+  - Fixed NavigationDrawer Z-ordering preventing the bottom navigation bar from overlapping drawer items.
+  - Guarded `<MDListItem>` dynamic height evaluation during initial widget construction.
+- **Monotonic Version Code (506)**: Incremented `android.numeric_version` to `506` in `app/buildozer.spec`.
+
 ### 0.5.5 (2026-11-21)
 
 #### UI/UX & Visual Ergonomics

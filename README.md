@@ -24,7 +24,7 @@ Developed & maintained by **[Shanudha Tirosh](https://info.shanutechx.com)**.
 - 💬 **Smart Telephony & Segmentation**: Automatic phone number sanitization (stripping spaces, brackets, hyphens) and real-time GSM-7 (160 chars) vs UCS-2 (70 chars) multipart SMS segment calculation.
 - 📱 **Wide Device Compatibility**: Supports Android 7.0 (API 24) up to Android 15+ (API 36), with both 64-bit (`arm64-v8a`) and 32-bit (`armeabi-v7a`) ARM architectures.
 - 🧪 **Built-In Test SMS & Live Metrics**: Test carrier signal, permissions, and inspect SMS character encoding and segment metrics in-app.
-- 🌙 **Modern Material 3 UI**: Live Gateway Hero card with active status pills, dynamic port change auto-restart, and a high-performance log viewer protected against Android OpenGL texture crashes with category filters (All, Errors, SMS).
+- 🌙 **Modern Material 3 Design System**: Full M3 design token architecture with WCAG AA light/dark palettes, optional Android 12+ dynamic wallpaper colors, 48dp touch targets, edge-to-edge system bar insets for Android 15 (API 35), and 0.25s smooth transitions with reduced-effects mode.
 
 ---
 

@@ -1,5 +1,5 @@
 # OpenSMS Complete API & Architecture Reference for AI Agents & Developers
-Version: 0.5.5
+Version: 0.5.6
 License: Apache 2.0
 Repository: https://github.com/ShanudhaTirosh/OpenSMS
 Maintained by: Shanudha Tirosh (https://info.shanutechx.com)
@@ -8,7 +8,7 @@ Maintained by: Shanudha Tirosh (https://info.shanutechx.com)
 TABLE OF CONTENTS
 ================================================================================
 1. System Overview & Architecture
-2. What's New in Version 0.5.5
+2. What's New in Version 0.5.6
 3. Network Topology & Cross-Network Connectivity
 4. Authentication & Security Model
 5. Complete REST API Specifications
@@ -35,14 +35,15 @@ Default Configuration:
 - Binding: 0.0.0.0 (listens on Wi-Fi, Ethernet, and Tailscale VPN interfaces)
 
 ================================================================================
-2. WHAT'S NEW IN VERSION 0.5.5
+2. WHAT'S NEW IN VERSION 0.5.6
 ================================================================================
-- Event Webhooks & Cryptographic Callbacks: Real-time HTTP POST notifications (`sms.submitted`, `sms.sent`, `sms.delivered`, `sms.failed`) with HMAC-SHA256 signature verification (`X-OpenSMS-Signature`).
-- Live Battery & Power Telemetry: Exposes device battery percentage, charging state, and power source (AC, USB, wireless) in `/system/stats/`.
-- SQLite Indexing & Single-Pass Metrics: Added composite index `idx_messages_status_created` and replaced sequential queries in `get_metrics()` with single-pass conditional aggregation.
-- In-App GitHub Releases Auto-Updater: Detects newer releases on app launch, displays an animated notification banner on Home screen, and supports 1-tap in-app APK download and install.
-- Dual-SIM Telephony Routing: Multi-SIM autodetection via Android `SubscriptionManager`. Allows carrier slot selection in Settings (Auto, SIM 1, SIM 2) and programmatic routing via `sim_slot` in the REST API.
-- Multi-Token API Security: Allows multiple named API keys with enforced scopes (`sms:write`, `sms:read`, `admin`) and individual revocation (`DELETE /keys/{id}` with an `admin` key, or the API tab in the app).
+- Complete Modernization (Stages 0-7): 4dp base grid design tokens, Material 3 elevation surfaces, and dynamic color.
+- Accessibility & Ergonomics: 100% 48dp touch targets, font scaling up to 200%, and responsive wrapping layouts.
+- Android 15 & System Bars: Runtime window insets for edge-to-edge rendering and cutouts.
+- Zero UI Thread Blocking: Asynchronous network discovery caching and background SQLite operations.
+- Security Hardening: Webhook SSRF loopback/link-local guard and SHA-256 update validation.
+- Motion & Power: 0.25s screen transitions, loading shimmer pulse, and reduced-effects mode for low-power devices.
+- Leaner Build: Unused packages pruned, lossless icon optimization, and exclusion of build-only assets.
 - UI/UX & Crash Fixes: Fixed navigation drawer method crashes, enabled back button on System screen and hardware back handling, synchronized Hero card endpoint URLs, and added double-tap protection on Test SMS dialog.
 
 ================================================================================
@@ -191,7 +192,7 @@ Authentication: Bearer <API_KEY>
 Response (200 OK):
 {
   "app": "OpenSMS",
-  "version": "0.5.5",
+  "version": "0.5.6",
   "metrics": {
     "sent_today": 142,
     "failed_today": 1,
@@ -233,12 +234,12 @@ Response (200 OK):
 {
   "success": true,
   "has_update": false,
-  "current_version": "0.5.5",
-  "latest_version": "0.5.5",
-  "tag_name": "v0.5.5",
-  "release_name": "OpenSMS v0.5.5",
-  "release_notes": "Added event webhooks and battery telemetry.",
-  "html_url": "https://github.com/ShanudhaTirosh/OpenSMS/releases/tag/v0.5.5",
+  "current_version": "0.5.6",
+  "latest_version": "0.5.6",
+  "tag_name": "v0.5.6",
+  "release_name": "OpenSMS v0.5.6",
+  "release_notes": "Modernized UI/UX, Android 15 edge-to-edge insets, SSRF protection, and 48dp touch targets.",
+  "html_url": "https://github.com/ShanudhaTirosh/OpenSMS/releases/tag/v0.5.6",
   "apk_url": "https://github.com/.../OpenSMS.apk",
   "apk_size": 18452100
 }
