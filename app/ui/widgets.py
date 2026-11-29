@@ -1,6 +1,5 @@
 """Small fixes and helpers for KivyMD widgets used across the screens."""
 from kivy.metrics import Metrics
-from kivymd.uix.button import MDButtonText
 
 from ui.tokens import control_font_factor
 
@@ -14,6 +13,8 @@ def set_button_style(button, style: str) -> None:
     "filled" chip then has a label the same colour as its fill (invisible), and a deselected one loses its label.
     Toggling theme_text_color re-evaluates KivyMD's own colour rule, so the label keeps following the theme as well.
     """
+    from kivymd.uix.button import MDButtonText
+
     button.style = style
     for child in button.walk(restrict=True):
         if isinstance(child, MDButtonText):

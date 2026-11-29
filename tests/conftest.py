@@ -5,7 +5,9 @@ os.environ.setdefault("OPENSMS_ALLOW_SIMULATION", "1")
 os.environ.setdefault("KIVY_NO_ARGS", "1")
 os.environ.setdefault("KIVY_NO_CONSOLELOG", "1")
 os.environ.setdefault("KIVY_NO_FILELOG", "1")
-os.environ.setdefault("SDL_VIDEODRIVER", "offscreen")
+os.environ.setdefault("KIVY_WINDOW", "mock")
+if os.environ.get("SDL_VIDEODRIVER") in (None, "offscreen"):
+    os.environ["SDL_VIDEODRIVER"] = "dummy"
 
 try:
     from unittest.mock import MagicMock

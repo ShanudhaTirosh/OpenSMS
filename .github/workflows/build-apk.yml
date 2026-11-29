@@ -80,7 +80,7 @@ jobs:
           KIVY_NO_ARGS: '1'
           KIVY_WINDOW: 'mock'
           KIVY_NO_CONSOLELOG: '1'
-          SDL_VIDEODRIVER: 'offscreen'
+          SDL_VIDEODRIVER: 'dummy'
         run: |
           pytest tests/ -v
 
