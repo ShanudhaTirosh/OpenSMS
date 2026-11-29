@@ -21,6 +21,12 @@ os.environ.update(KIVY_NO_ARGS="1", OPENSMS_ALLOW_SIMULATION="1")
 sys.path.insert(0, ".")
 from kivy.config import Config
 Config.set("graphics", "width", "412"); Config.set("graphics", "height", "860")
+from kivy.uix.floatlayout import FloatLayout
+from kivymd.uix.navigationbar import MDNavigationBar
+import kivymd.uix.navigationdrawer.navigationdrawer as nd
+_o = nd.MDNavigationLayout.add_widget
+nd.MDNavigationLayout.add_widget = lambda self, w, index=0, canvas=None: (
+    FloatLayout.add_widget(self, w, index, canvas) if isinstance(w, MDNavigationBar) else _o(self, w, index, canvas))
 import main as M
 from kivy.clock import Clock
 OUT = os.environ.get("OPENSMS_SHOT_DIR", "/tmp/opensms-shots")

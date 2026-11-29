@@ -11,7 +11,6 @@ import json
 import os
 import sys
 import tempfile
-import time
 
 home = tempfile.mkdtemp(prefix="opensms-motion-")
 os.environ.update(KIVY_NO_ARGS="1", OPENSMS_ALLOW_SIMULATION="1", HOME=home, XDG_DATA_HOME=home)

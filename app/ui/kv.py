@@ -58,8 +58,8 @@ def register() -> None:
         "<BaseListItemText>:",
         "    shorten: False",
         "<MDListItem>:",
-        "    height: max({0: dp(100), 1: dp(56), 2: dp(72), 3: dp(88)}[len(self.ids.text_container.children)], "
-        "self.ids.text_container.minimum_height + dp(24))",
+        "    height: (max({0: dp(100), 1: dp(56), 2: dp(72), 3: dp(88)}.get(len(self.ids.text_container.children), dp(56)), "
+        "self.ids.text_container.minimum_height + dp(24))) if ('text_container' in self.ids) else dp(56)",
     ]
     Builder.load_string("\n".join(lines) + "\n")
     _registered = True
