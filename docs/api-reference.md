@@ -353,6 +353,7 @@ Subscribe external HTTP/HTTPS endpoints to real-time SMS delivery events (`sms.s
   "secret": "your-hmac-secret-key"
 }
 ```
+- **Allowed destinations**: public hosts, LAN addresses (e.g. `192.168.x.x`) and Tailscale addresses. URLs that point at this phone itself (`localhost`, `127.x.x.x`, `::1`), at `0.0.0.0`, or at link-local addresses (`169.254.x.x`, `fe80::`) are rejected with `422`, and a delivery is also refused when the host name resolves to such an address. Redirects are not followed: register the final URL.
 
 #### Delete Webhook
 - **Method**: `DELETE`

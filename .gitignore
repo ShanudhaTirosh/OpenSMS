@@ -24,6 +24,7 @@ venv/
 env/
 build_logs/
 logs_*.zip
+app/data/images/Screenshot_*
 
 # Byte-compiled / optimized / DLL files
 __pycache__/

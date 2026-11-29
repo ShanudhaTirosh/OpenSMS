@@ -35,6 +35,7 @@ from services.dbMgr import DatabaseManager
 from services.updateMgr import UpdateManager
 from services.batterySvc import get_battery_info
 from services import webhookSvc
+from services.urlGuard import check_url
 
 ## global vars / obj
 app_name = "opensms"
@@ -198,6 +199,9 @@ class WebhookCreateData(BaseModel):
             raise ValueError("Webhook URL must start with http:// or https://")
         if len(v) > 512:
             raise ValueError("Webhook URL cannot exceed 512 characters.")
+        blocked = check_url(v)
+        if blocked:
+            raise ValueError(blocked)
         return v
 
     @field_validator("events")

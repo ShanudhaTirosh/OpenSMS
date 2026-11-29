@@ -15,16 +15,29 @@
 
 MDScreen:
     md_bg_color: self.theme_cls.backgroundColor
+    # drawn on top of the screen background (KivyMD paints it in canvas.before); nothing else is drawn in these strips
+    canvas.after:
+        # the top bar's colour continues under the status bar / cutout, the navigation bar's under the gesture bar
+        Color:
+            rgba: app.ui.app_bar
+        Rectangle:
+            pos: 0, self.height - app.insets.top
+            size: self.width, app.insets.top
+        Color:
+            rgba: self.theme_cls.surfaceContainerColor
+        Rectangle:
+            pos: 0, 0
+            size: self.width, app.insets.bottom
 
     MainScreenBox: # main container
         id: main_scr_box
         orientation: 'vertical'
-        padding: 0 , self.top_pad, 0, 0
+        padding: app.insets.left, app.insets.top, app.insets.right, app.insets.bottom
 
         MDTopAppBar:
             type: "small"
             theme_bg_color: "Custom"
-            md_bg_color: [0.06, 0.16, 0.32, 1] if app.theme_style == "Light" else [0.08, 0.12, 0.20, 1]
+            md_bg_color: app.ui.app_bar
             pos_hint: {"top": 1}
 
             MDTopAppBarLeadingButtonContainer:
@@ -46,7 +59,7 @@ MDScreen:
                     disabled: True
                     on_release: app.back_button_action()
             MDTopAppBarTitle:
-                text: app.screen_title
+                text: app.screen_title if root.width >= dp(360) * FS else app.screen_title.split(" \u2022 ")[-1]
                 color: "white"
             MDTopAppBarTrailingButtonContainer:
                 MDActionTopAppBarButton:
@@ -60,16 +73,19 @@ MDScreen:
         MDFloatLayout:
 
             MDNavigationLayout:
+                # KivyMD's navigation layout does not follow its parent when the box padding changes (system-bar insets)
+                pos: self.parent.pos if self.parent else (0, 0)
 
                 MDScreenManager:
                     id: screen_manager
+                    pos_hint: {"x": 0, "y": 0}   # relative to the padded navigation layout, not to the window origin
 
                     MDScreen:
                         name: "SMS"
                         on_enter: app.on_main_screen_entry()
                         AppHomeBox:
                             id: home_scr
-                            padding: 8, 2, 8, (main_scr_box.bottom_pad + btm_nav_bar.height + 2)
+                            padding: 8, 2, 8, (btm_nav_bar.height + 2)
 
                     MDScreen:
                         name: "Messages"
@@ -78,7 +94,7 @@ MDScreen:
                         on_leave: messages_scr.stop_auto_refresh()
                         MessagesBox:
                             id: messages_scr
-                            padding: 8, 2, 8, (main_scr_box.bottom_pad + btm_nav_bar.height + 2)
+                            padding: 8, 2, 8, (btm_nav_bar.height + 2)
 
                     MDScreen:
                         name: "API"
@@ -86,7 +102,7 @@ MDScreen:
                         on_enter: api_scr.reload()
                         ApiKeysBox:
                             id: api_scr
-                            padding: 8, 2, 8, (main_scr_box.bottom_pad + btm_nav_bar.height + 2)
+                            padding: 8, 2, 8, (btm_nav_bar.height + 2)
 
                     MDScreen:
                         name: "System"
@@ -94,7 +110,7 @@ MDScreen:
                         on_enter: system_scr.refresh()
                         SystemBox:
                             id: system_scr
-                            padding: 8, 2, 8, (main_scr_box.bottom_pad + btm_nav_bar.height + 2)
+                            padding: 8, 2, 8, (btm_nav_bar.height + 2)
 
                     MDScreen:
                         name: "Mesh"
@@ -103,14 +119,14 @@ MDScreen:
                         on_leave: tailscale_scr.stop_poll()
                         TailscaleBox:
                             id: tailscale_scr
-                            padding: 8, 2, 8, (main_scr_box.bottom_pad + btm_nav_bar.height + 2)
+                            padding: 8, 2, 8, (btm_nav_bar.height + 2)
 
                     MDScreen:
                         name: "Settings"
                         on_enter: app.on_settings_entry()
                         SettingsBox:
                             id: settings_scr
-                            padding: 8, 2, 8, (main_scr_box.bottom_pad + btm_nav_bar.height + 2)
+                            padding: 8, 2, 8, (btm_nav_bar.height + 2)
 
                     MDScreen:
                         name: "Logs"
@@ -118,11 +134,11 @@ MDScreen:
                         on_leave: log_scr.on_log_scr_exit(right_dot_menu, top_back_btn)
                         LogBox:
                             id: log_scr
-                            padding: 8, 2, 8, (main_scr_box.bottom_pad + btm_nav_bar.height + 2)
+                            padding: 8, 2, 8, (btm_nav_bar.height + 2)
 
                 MDNavigationBar:
                     id: btm_nav_bar
-                    pos: 0, main_scr_box.bottom_pad
+                    pos: self.parent.x, self.parent.y   # sits on the padded area, above the gesture / navigation bar
                     on_switch_tabs: app.on_switch_tabs(*args)
 
                     BaseMDNavigationItem

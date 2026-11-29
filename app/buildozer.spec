@@ -29,6 +29,11 @@ source.include_exts = py,png,jpg,kv,atlas,json,java,ttf
 # (list) List of directory to exclude (leave empty to not exclude anything)
 source.exclude_dirs = tests, logs, bin, venv, build, dist, patches, .venv, venv, env, .env, p4a_local_recipes, hookers, __pycache__, config
 
+# (list) Patterns to exclude from the bundled app files. The three images in data/images (launcher icon, adaptive icon,
+# presplash) are only build inputs, read straight from icon.filename / presplash.filename below; no code loads them at
+# runtime, so copying them into the app's assets as well would only add ~1.5 MB (PNG does not compress further).
+source.exclude_patterns = data/images/*
+
 # (list) List of exclusions using pattern matching
 # Do not prefix with './'
 #source.exclude_patterns = license,images/*/*.jpg
@@ -43,21 +48,17 @@ version.filename = %(source.dir)s/app_version.py
 # (list) Application requirements
 # comma separated e.g. requirements = sqlite3,kivy
 requirements = python3, 
-    kivy, 
+    kivy==2.3.1, 
     https://github.com/kivymd/KivyMD/archive/67c7941f6e1599540abd49d356291ede2647549d.zip, 
     materialyoucolor==3.0.3, 
     materialshapes, 
     pycairo, 
     pillow, 
-    exceptiongroup, 
     asyncgui, 
     asynckivy, 
     pyjnius, 
     android, 
-    docutils, 
     filetype, 
-    plyer==2.1.0, 
-    Pygments, 
     requests,
     annotated-doc==0.0.5, 
     annotated-types==0.8.0, 
@@ -73,6 +74,11 @@ requirements = python3,
     click==8.5.0,
     h11==0.16.0,
     uvicorn==0.34.3
+# Left out on purpose (verified: no screen, dialog or service imports them; tests/test_stage7_build.py keeps it that way):
+#   docutils, Pygments : only used by Kivy's RstDocument / CodeInput widgets, which the app does not use (~14 MB of source)
+#   plyer              : not imported anywhere
+#   exceptiongroup     : asyncgui needs it only for Python < 3.11; the p4a recipe builds Python 3.14
+# Kept although they look unused: filetype (Kivy's image loader), pycairo (materialshapes, imported by KivyMD).
 # Versions above are the set the test suite runs against (see app/constraints.txt). pydantic must stay at
 # 2.12.3 to match the local pydantic-core recipe. Packages with p4a recipes (requests, idna, ...) are left
 # unpinned on purpose: a version pin can bypass the recipe.
@@ -369,6 +375,10 @@ p4a.url = https://github.com/daslearning-org/p4a-unofficial.git
 
 # (str) python-for-android branch to use, defaults to master
 p4a.branch = develop
+
+# (str) Pinned to the same commit as P4A_FORK_REF in .github/workflows (tests/test_stage0_pins.py keeps them equal),
+# so local builds match CI instead of following the moving develop branch.
+p4a.commit = 1d2d53739100eac44a310be1204249e1a695e70b
 
 # (str) python-for-android specific commit to use, defaults to HEAD, must be within p4a.branch
 #p4a.commit = HEAD

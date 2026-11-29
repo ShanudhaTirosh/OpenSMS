@@ -190,6 +190,20 @@ def _install_via_package_installer(apk_path: str, on_status) -> None:
         session.close()
 
 
+def install_gate(download_result: Dict[str, Any]):
+    """
+    Policy applied before the installer is launched. -> (allowed, message).
+    Official releases publish a SHA-256 (release.yml writes a .sha256 sidecar), so a download that could not be
+    compared against one is refused rather than installed on trust.
+    """
+    if not download_result.get("success"):
+        return False, download_result.get("error", "Download failed")
+    if not download_result.get("verified"):
+        return False, ("Update not installed: no published SHA-256 was available to verify the download. "
+                       "Get it from the GitHub releases page instead.")
+    return True, "Download verified. Launching installer..."
+
+
 class UpdateManager:
     @staticmethod
     def check_for_updates(current_version: str, timeout: int = 10) -> Dict[str, Any]:

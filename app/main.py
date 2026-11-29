@@ -37,18 +37,31 @@ from kivymd.uix.textfield import MDTextField
 from kivymd.uix.dialog import MDDialog, MDDialogHeadlineText, MDDialogSupportingText, MDDialogButtonContainer, MDDialogContentContainer
 
 # import screens (else pyinstaller may ignore it)
+import ui.kv  # noqa: F401  (KV globals: SP_*, R_*, TOUCH) must exist before the screens build their rules
 from screens.mainScr import ButtonControl, AppHomeBox
 from screens.settings import SettingsBox, ApiKeyTxtbox
 from screens.tailscaleScr import TailscaleBox
 from services.smsApi import send_sms, calculate_sms_segments, sanitize_phone_number, get_active_sims
 from services.dbMgr import DatabaseManager
-from services.updateMgr import UpdateManager
+from services.updateMgr import UpdateManager, install_gate
 
 # import services
 from services.postApi import get_api_keys, set_config_path, generate_new_api_key
 from services.pathMgr import atomic_write_json, get_device_ip_addresses, get_network_interfaces_info
 from services.tailscaleSvc import TailscaleService, BIND_ALL, BIND_MODES, normalize_bind_mode
 from services.lifecycle import initial_request, resp_is_fresh
+from services import dynamicColor as dynamic_color
+from services.asyncRefresh import Coalescer
+from ui.bridge import UiTokens
+from ui.motion import Motion
+from ui.insets import WindowInsets
+from services import insets as insets_svc
+from services import backNav as back_nav
+from services import systemBars
+from ui.predictive_back import PredictiveBack
+from services import motion as motion_policy
+from ui.dialogs import stacked_actions
+from services.netSnapshot import build_snapshot
 from services import tsEmbed
 
 # IMPORTANT: Set this property for keyboard behavior
@@ -73,19 +86,8 @@ class BaseMDNavigationItem(MDNavigationItem):
     text = StringProperty()
 
 class MainScreenBox(MDBoxLayout):
-    top_pad = NumericProperty(0)
-    bottom_pad = NumericProperty(0)
-    def __init__(self, **kwargs):
-        super().__init__(**kwargs)
-        if platform == "android":
-            try:
-                from android.display_cutout import get_height_of_bar
-                self.top_pad = int(get_height_of_bar('status'))
-                self.bottom_pad = int(get_height_of_bar('navigation'))
-            except Exception as e:
-                print(f"Display cutout unavailable (older android fallback): {e}")
-                self.top_pad = dp(28)
-                self.bottom_pad = dp(42)
+    """Root container: padded by `app.insets` (see ui/insets.py) so nothing is drawn under the system bars."""
+
 
 ## Global definitions
 from app_version import __version__  # single source: app/app_version.py
@@ -103,11 +105,19 @@ kv_file_path = os.path.join(base_path, 'main_layout.kv')
 ## Main App Class
 class OpenSmsApp(MDApp):
     theme_style = StringProperty("Light")
+    insets = ObjectProperty(None)   # system-bar / cutout overlap in px for KV padding (ui/insets.py)
+    motion = ObjectProperty(None)   # reduced-effects state and shared animations (ui/motion.py)
+    ui = ObjectProperty(None)   # design tokens for KV: app.ui.card, app.ui.success ... (ui/tokens.py)
     screen_title = StringProperty("OpenSMS • Gateway")
     app_version = StringProperty(__version__)
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
+        self.ui = UiTokens("Light")
+        self.motion = Motion()
+        self.insets = WindowInsets(fallback=self._legacy_insets)
+        self.predictive_back = PredictiveBack(self.back_would_navigate, self.perform_back)
+        self.theme_cls.on_colors = self._on_scheme_changed   # KivyMD calls this after it (re)builds its colour scheme
         Window.bind(on_keyboard=self.events)
         self.txt_dialog = None
         self.test_dialog = None
@@ -119,12 +129,16 @@ class OpenSmsApp(MDApp):
         self.is_settings_refreshing = False
         self.latest_update_info = None
         self.last_seen_activity = 0.0
+        self._net_refresh = Coalescer(self._net_refresh_job)
+        self._metrics_refresh = Coalescer(self._metrics_refresh_job)
         self.config_template = {
             "app": "opensms",
             "port": 9292,
             "boot": False,
             "wakelock": True,
             "theme": "Light",
+            "dynamic_color": False,
+            "motion": motion_policy.PREF_AUTO,
             "auto_update": True,
             "sim_slot": -1,
             "bind_mode": BIND_ALL,
@@ -148,6 +162,9 @@ class OpenSmsApp(MDApp):
         return Builder.load_file(kv_file_path)
 
     def on_theme_style(self, instance, value):
+        systemBars.apply_icon_appearance(value)
+        if self.ui is not None:
+            self.ui.apply(value, self.theme_cls if self.theme_cls.dynamic_color else None)
         if self.theme_cls.theme_style != value:
             self.theme_cls.theme_style = value
 
@@ -212,6 +229,8 @@ class OpenSmsApp(MDApp):
                 self.config_template["boot"] = bool(saved_config.get("boot", False))
                 self.config_template["wakelock"] = bool(saved_config.get("wakelock", True))
                 self.config_template["theme"] = saved_config.get("theme", "Light")
+                self.config_template["dynamic_color"] = bool(saved_config.get("dynamic_color", False))
+                self.config_template["motion"] = motion_policy.normalize_pref(saved_config.get("motion"))
                 self.config_template["auto_update"] = bool(saved_config.get("auto_update", True))
                 self.config_template["sim_slot"] = int(saved_config.get("sim_slot", -1))
                 if "tailscale" in saved_config and isinstance(saved_config["tailscale"], dict):
@@ -241,6 +260,12 @@ class OpenSmsApp(MDApp):
 
         self.theme_style = self.config_template.get("theme", "Light")
         self.theme_cls.theme_style = self.theme_style
+        self.apply_dynamic_color()
+        self.apply_motion()
+        self.insets.refresh_soon(0.2)
+        self.predictive_back.start()   # inert unless the build opted in to android:enableOnBackInvokedCallback
+        systemBars.apply_icon_appearance(self.theme_style)
+        Clock.schedule_once(lambda dt: self.insets.refresh(), 2.0)   # decor view insets arrive after the first frames
         self.refresh_settings_view()
 
         # Initialize Tailscale service with saved config
@@ -266,58 +291,49 @@ class OpenSmsApp(MDApp):
 
     def on_resume(self):
         """Called when returning from background or switching back from another app."""
+        self.apply_motion()   # the system animation setting may have changed while we were away
+        self.insets.refresh_soon(0.2)
         self.update_network_addresses()
         self.update_home_metrics()
         if hasattr(self, "root") and self.root:
             try:
                 if "messages_scr" in self.root.ids:
                     self.root.ids.messages_scr.reload(quiet=True)
-                if "tailscale_scr" in self.root.ids:
-                    self.root.ids.tailscale_scr.update_tailscale_info()
             except Exception as e:
                 print(f"Notice on_resume refresh: {e}")
 
     def update_network_addresses(self):
-        """Find local Wi-Fi, Ethernet, and VPN IP addresses, prioritizing Tailscale."""
-        self.detected_ips = get_device_ip_addresses()
+        """Refresh the address/Tailscale labels. The scan runs on a worker thread (never on the UI thread); a request
+        that arrives while a scan is running triggers one more run with the newest port / bind mode."""
+        self._net_refresh.request()
+
+    def _net_refresh_job(self):
         port = self.req_template.get("port", 9292)
-        ts_status = TailscaleService.get_status()
-        emb_status = self.ts_embedded_status()
-        emb_connected = emb_status.get("state") == "connected"
-        emb_ip = emb_status.get("ip") or (emb_status.get("addresses") or [None])[0]
+        bind_mode = self.config_template.get("bind_mode", BIND_ALL)
+        snap = build_snapshot(port, bind_mode, self.ts_embedded_status())
+        Clock.schedule_once(lambda dt: self._apply_network_snapshot(snap, port), 0)
 
-        is_ts_connected = bool(ts_status.get("connected") or emb_connected)
-        active_ts_ip = ts_status.get("ip") or (emb_ip if emb_connected else None)
-
-        preferred_endpoint, net_type = TailscaleService.get_preferred_endpoint(port, self.config_template.get('bind_mode', BIND_ALL))
-        if emb_connected and emb_ip and not ts_status.get("connected"):
-            net_type = "Tailscale (embedded)"
-            preferred_endpoint = f"http://{emb_ip}:{port}/sms/"
-
-        all_ips = list(ts_status.get("all_ips") or self.detected_ips)
-        if emb_ip and emb_ip not in all_ips:
-            all_ips.append(emb_ip)
-        ip_label_text = ", ".join(all_ips)
-
+    def _apply_network_snapshot(self, snap, port):
+        self.detected_ips = snap["detected_ips"]
         try:
             home_scr = self.root.ids.home_scr
             home_scr.is_online = self.api_started
-            home_scr.has_tailscale = is_ts_connected
+            home_scr.has_tailscale = snap["is_ts_connected"]
 
             if "ts_chip_lbl" in home_scr.ids:
-                if is_ts_connected and active_ts_ip:
-                    source_label = "Built-in" if emb_connected and not ts_status.get("connected") else "Mesh"
-                    home_scr.ids.ts_chip_lbl.text = f"Tailscale {source_label}: Connected ({active_ts_ip})"
-                elif is_ts_connected:
+                if snap["is_ts_connected"] and snap["active_ts_ip"]:
+                    source_label = "Built-in" if snap["emb_connected"] and not snap["mesh_connected"] else "Mesh"
+                    home_scr.ids.ts_chip_lbl.text = f"Tailscale {source_label}: Connected ({snap['active_ts_ip']})"
+                elif snap["is_ts_connected"]:
                     home_scr.ids.ts_chip_lbl.text = "Tailscale Mesh: Connected"
                 else:
                     home_scr.ids.ts_chip_lbl.text = "Tailscale: Not connected (Tap to connect)"
 
             if "ip_addresses_lbl" in home_scr.ids:
-                home_scr.ids.ip_addresses_lbl.text = f"{ip_label_text}"
+                home_scr.ids.ip_addresses_lbl.text = ", ".join(snap["all_ips"])
 
             if "api_endpoint_lbl" in home_scr.ids:
-                home_scr.ids.api_endpoint_lbl.text = f"Endpoint ({net_type}): {preferred_endpoint}"
+                home_scr.ids.api_endpoint_lbl.text = f"Endpoint ({snap['net_type']}): {snap['endpoint']}"
 
             if "tailscale_scr" in self.root.ids:
                 self.root.ids.tailscale_scr.update_tailscale_info(port=port)
@@ -363,10 +379,12 @@ class OpenSmsApp(MDApp):
                     if resp:
                         server_stat = resp.get("server", "")
                         port = self.req_template.get("port", 9292)
-                        preferred_endpoint, net_type = TailscaleService.get_preferred_endpoint(port, self.config_template.get('bind_mode', BIND_ALL))
 
                         if server_stat == "started" and not self.api_started:
                             self.api_started = True
+                            # needed only for this transition; reuse a scan from the last 10 s instead of rescanning
+                            preferred_endpoint, net_type = TailscaleService.get_preferred_endpoint(
+                                port, self.config_template.get('bind_mode', BIND_ALL), max_age=10.0)
                             # Thread-safe UI update
                             def update_started_ui(dt):
                                 home = self.root.ids.home_scr
@@ -375,7 +393,7 @@ class OpenSmsApp(MDApp):
                                 home.ids.api_port_sublbl.text = f"Listening on Port {port} • Ready"
                                 home.ids.api_srv_btn.btn_icon = "stop"
                                 home.ids.api_srv_btn.btn_txt = "Stop Server"
-                                home.ids.api_srv_btn.btn_colour = [0.85, 0.42, 0.12, 1.0]
+                                home.ids.api_srv_btn.btn_colour = list(self.ui.stop)
                                 if "status_icon" in home.ids:
                                     home.ids.status_icon.icon = "check-circle"
                                 if "api_endpoint_lbl" in home.ids:
@@ -397,7 +415,7 @@ class OpenSmsApp(MDApp):
                                 home.ids.api_port_sublbl.text = f"Port {port} • Tap Start Server below"
                                 home.ids.api_srv_btn.btn_icon = "play"
                                 home.ids.api_srv_btn.btn_txt = "Start Server"
-                                home.ids.api_srv_btn.btn_colour = [0.12, 0.68, 0.38, 1.0]
+                                home.ids.api_srv_btn.btn_colour = list(self.ui.go)
                                 if "status_icon" in home.ids:
                                     home.ids.status_icon.icon = "cellphone-wireless"
                                 self.show_toast_msg("API Server Stopped")
@@ -414,7 +432,7 @@ class OpenSmsApp(MDApp):
                                 home.ids.api_port_sublbl.text = f"Error: {error_detail}"
                                 home.ids.api_srv_btn.btn_icon = "play"
                                 home.ids.api_srv_btn.btn_txt = "Start Server"
-                                home.ids.api_srv_btn.btn_colour = [0.12, 0.68, 0.38, 1.0]
+                                home.ids.api_srv_btn.btn_colour = list(self.ui.go)
                                 self.show_toast_msg(f"Server Error: {error_detail}", is_error=True)
                             Clock.schedule_once(update_error_ui)
 
@@ -511,7 +529,7 @@ class OpenSmsApp(MDApp):
         buttons = MDDialogButtonContainer(
             Widget(),
             MDButton(MDButtonText(text="Cancel"), style="text", on_release=self.txt_dialog_closer),
-            MDButton(MDButtonText(text="Forget", theme_text_color="Custom", text_color="red"), style="text", on_release=do_forget),
+            MDButton(MDButtonText(text="Forget", theme_text_color="Custom", text_color=self.ui.error), style="text", on_release=do_forget),
             spacing="8dp",
         )
         self.show_text_dialog(
@@ -604,7 +622,7 @@ class OpenSmsApp(MDApp):
                 on_release=self.txt_dialog_closer
             ),
             MDButton(
-                MDButtonText(text="Open Settings", theme_text_color="Custom", text_color="orange"),
+                MDButtonText(text="Open Settings", theme_text_color="Custom", text_color=self.ui.warning),
                 style="text",
                 on_release=self.open_android_settings
             ),
@@ -646,7 +664,7 @@ class OpenSmsApp(MDApp):
                 on_release=self.txt_dialog_closer
             ),
             MDButton(
-                MDButtonText(text="Generate", theme_text_color="Custom", text_color="green"),
+                MDButtonText(text="Generate", theme_text_color="Custom", text_color=self.ui.success),
                 style="text",
                 on_release=self.create_new_api_key
             ),
@@ -679,7 +697,7 @@ class OpenSmsApp(MDApp):
                     on_release=self.close_key_dialog
                 ),
                 MDButton(
-                    MDButtonText(text="Copy Key", theme_text_color="Custom", text_color="green"),
+                    MDButtonText(text="Copy Key", theme_text_color="Custom", text_color=self.ui.success),
                     style="text",
                     on_release=self.copy_api_key
                 ),
@@ -709,12 +727,12 @@ class OpenSmsApp(MDApp):
     def _get_active_endpoint(self) -> tuple[str, str]:
         port = self.req_template.get("port", 9292)
         mode = self.config_template.get('bind_mode', BIND_ALL)
-        ts_status = TailscaleService.get_status()
+        ts_status = TailscaleService.get_status(max_age=None)   # UI thread: use the last scan, never block on a new one
         emb_status = self.ts_embedded_status()
         emb_connected = emb_status.get("state") == "connected"
         emb_ip = emb_status.get("ip") or (emb_status.get("addresses") or [None])[0]
 
-        preferred_endpoint, net_type = TailscaleService.get_preferred_endpoint(port, mode)
+        preferred_endpoint, net_type = TailscaleService.get_preferred_endpoint(port, mode, max_age=None)
         if emb_connected and emb_ip and not ts_status.get("connected"):
             net_type = "Tailscale (embedded)"
             preferred_endpoint = f"http://{emb_ip}:{port}/sms/"
@@ -776,6 +794,68 @@ class OpenSmsApp(MDApp):
         self.config_template["theme"] = new_style
         Thread(target=self.write_app_conf, daemon=True).start()
 
+    def _legacy_insets(self):
+        """Used only when the real overlap cannot be measured: the old assumption of a status bar over the top edge."""
+        if platform != "android":
+            return insets_svc.ZERO
+        try:
+            from android.display_cutout import get_height_of_bar
+            return insets_svc.Insets(top=int(get_height_of_bar("status")))
+        except Exception:
+            return insets_svc.Insets(top=int(dp(28)))
+
+    def apply_motion(self):
+        """Decide whether effects are reduced (device, system setting, user choice) and set the screen transition."""
+        self.motion.refresh(self.config_template.get("motion", motion_policy.PREF_AUTO))
+        try:
+            self.root.ids.screen_manager.transition = self.motion.make_transition()
+        except Exception as e:
+            print(f"Notice: screen transition not updated: {e}")
+
+    def toggle_reduce_motion(self, switch_instance, is_active=None):
+        if self.is_settings_refreshing:
+            return
+        if is_active is None:
+            is_active = switch_instance.active
+        pref = motion_policy.PREF_ON if is_active else motion_policy.PREF_AUTO
+        if self.config_template.get("motion") == pref:
+            return
+        self.config_template["motion"] = pref
+        self.apply_motion()
+        Thread(target=self.write_app_conf, daemon=True).start()
+
+    def _on_scheme_changed(self):
+        """The M3 scheme changed (theme switch or wallpaper colours on/off): refresh the tokens that depend on it."""
+        if self.ui is not None:
+            self.ui.apply(self.theme_style, self.theme_cls if self.theme_cls.dynamic_color else None)
+
+    def apply_dynamic_color(self):
+        """Turn wallpaper colours on or off. Only Android 12+ honours it; everywhere else (and on any error) the
+        regular Blue palette stays in charge."""
+        want = bool(self.config_template.get("dynamic_color")) and dynamic_color.is_supported()
+        try:
+            if self.theme_cls.dynamic_color != want:
+                self.theme_cls.dynamic_color = want
+        except Exception as e:
+            print(f"Notice: dynamic colour unavailable, using the default palette: {e}")
+            want = False
+            try:
+                self.theme_cls.dynamic_color = False
+            except Exception:
+                pass
+        self.ui.apply(self.theme_style, self.theme_cls if want else None)
+
+    def toggle_dynamic_color(self, switch_instance, is_active=None):
+        if self.is_settings_refreshing:
+            return
+        if is_active is None:
+            is_active = switch_instance.active
+        if bool(self.config_template.get("dynamic_color")) == bool(is_active):
+            return
+        self.config_template["dynamic_color"] = bool(is_active)
+        self.apply_dynamic_color()
+        Thread(target=self.write_app_conf, daemon=True).start()
+
     def toggle_wakelock_setting(self, switch_instance, is_active=None):
         if self.is_settings_refreshing:
             return
@@ -833,9 +913,19 @@ class OpenSmsApp(MDApp):
             print(f"Notice: sim slot ui update error: {e}")
 
     def update_home_metrics(self):
+        """Reload the home counters from SQLite on a worker thread and apply them on the UI thread."""
+        self._metrics_refresh.request()
+
+    def _metrics_refresh_job(self):
         try:
-            db = DatabaseManager.get_instance(self.config_dir)
-            metrics = db.get_metrics()
+            metrics = DatabaseManager.get_instance(self.config_dir).get_metrics()
+        except Exception as e:
+            print(f"Notice: home metrics update skipped: {e}")
+            return
+        Clock.schedule_once(lambda dt: self._apply_home_metrics(metrics), 0)
+
+    def _apply_home_metrics(self, metrics):
+        try:
             if hasattr(self.root, 'ids') and 'home_scr' in self.root.ids:
                 home = self.root.ids.home_scr
                 home.metric_sent_today = str(metrics.get("sent_today", 0))
@@ -856,6 +946,12 @@ class OpenSmsApp(MDApp):
                 scr.wakelock_sw.active = self.config_template.get("wakelock", True)
             if "dark_theme_sw" in scr:
                 scr.dark_theme_sw.active = (self.config_template.get("theme") == "Dark")
+            if "reduce_motion_sw" in scr:
+                scr.reduce_motion_sw.active = (self.config_template.get("motion") == motion_policy.PREF_ON)
+            if "dynamic_color_sw" in scr:
+                supported = dynamic_color.is_supported()
+                scr.dynamic_color_sw.disabled = not supported
+                scr.dynamic_color_sw.active = bool(self.config_template.get("dynamic_color")) and supported
             if "auto_update_sw" in scr:
                 scr.auto_update_sw.active = self.config_template.get("auto_update", True)
             if "current_version_lbl" in scr:
@@ -873,7 +969,7 @@ class OpenSmsApp(MDApp):
                 on_release=self.txt_dialog_closer
             ),
             MDButton(
-                MDButtonText(text="Reset", theme_text_color="Custom", text_color="red"),
+                MDButtonText(text="Reset", theme_text_color="Custom", text_color=self.ui.error),
                 style="text",
                 on_release=self.reset_settings
             ),
@@ -894,6 +990,8 @@ class OpenSmsApp(MDApp):
             "boot": False,
             "wakelock": True,
             "theme": "Light",
+            "dynamic_color": False,
+            "motion": motion_policy.PREF_AUTO,
             "auto_update": True,
             "sim_slot": -1,
             "bind_mode": BIND_ALL,
@@ -905,6 +1003,8 @@ class OpenSmsApp(MDApp):
         self.req_template["port"] = 9292
         self.req_template["bind"] = BIND_ALL
         self.theme_cls.theme_style = "Light"
+        self.apply_dynamic_color()
+        self.apply_motion()
         self.refresh_settings_view()
         self.update_network_addresses()
         Thread(target=self.write_app_conf, daemon=True).start()
@@ -917,7 +1017,7 @@ class OpenSmsApp(MDApp):
         def _do_toast(dt=None):
             try:
                 from kivymd.uix.snackbar import MDSnackbar, MDSnackbarText
-                bg_color = (0.15, 0.55, 0.25, 1) if not is_error else (0.8, 0.2, 0.2, 1)
+                bg_color = tuple(self.ui.go if not is_error else self.ui.danger)
                 MDSnackbar(
                     MDSnackbarText(text=message),
                     y=dp(24),
@@ -1025,7 +1125,7 @@ class OpenSmsApp(MDApp):
 
         sent = {"done": False}
         send_btn = MDButton(
-            MDButtonText(text="Send SMS", theme_text_color="Custom", text_color="green"),
+            MDButtonText(text="Send SMS", theme_text_color="Custom", text_color=self.ui.success),
             style="text"
         )
 
@@ -1163,7 +1263,7 @@ class OpenSmsApp(MDApp):
                 on_release=lambda x: self.open_url_browser(update_info.get("html_url", ""))
             ),
             MDButton(
-                MDButtonText(text="Install Update", theme_text_color="Custom", text_color="green"),
+                MDButtonText(text="Install Update", theme_text_color="Custom", text_color=self.ui.success),
                 style="text",
                 on_release=lambda x: self.start_download_and_install(update_info)
             ),
@@ -1208,9 +1308,14 @@ class OpenSmsApp(MDApp):
 
                 res = UpdateManager.download_apk(apk_url, target_file, progress_callback=progress,
                                                  expected_sha256=update_info.get("apk_sha256"))
-                if res.get("success"):
-                    note = "Download verified. Launching installer..." if res.get("verified") else \
-                           "Download complete (no published checksum to verify). Launching installer..."
+                allowed, note = install_gate(res)
+                if res.get("success") and not allowed:
+                    try:
+                        os.remove(res.get("file_path", target_file))   # never leave an unverified APK lying around
+                    except OSError:
+                        pass
+                    Clock.schedule_once(lambda dt: self.show_toast_msg(note, is_error=True))
+                elif res.get("success"):
                     Clock.schedule_once(lambda dt: self.show_toast_msg(note))
 
                     def _on_status(kind, text):
@@ -1278,7 +1383,7 @@ class OpenSmsApp(MDApp):
                 Widget(),
                 MDButton(MDButtonText(text="Cancel"), style="text", on_release=self.txt_dialog_closer),
                 MDButton(
-                    MDButtonText(text="Apply", theme_text_color="Custom", text_color="green"),
+                    MDButtonText(text="Apply", theme_text_color="Custom", text_color=self.ui.success),
                     style="text",
                     on_release=lambda x: (self.txt_dialog_closer(x), self.set_bind_mode(mode, confirmed=True)),
                 ),
@@ -1327,7 +1432,7 @@ class OpenSmsApp(MDApp):
             Widget(),
             MDButton(MDButtonText(text="Close"), style="text", on_release=self.txt_dialog_closer),
             MDButton(
-                MDButtonText(text="Open Tailscale", theme_text_color="Custom", text_color="blue"),
+                MDButtonText(text="Open Tailscale", theme_text_color="Custom", text_color=self.ui.info),
                 style="text",
                 on_release=lambda x: (self.txt_dialog_closer(x), self.open_or_install_tailscale())
             ),
@@ -1414,8 +1519,7 @@ class OpenSmsApp(MDApp):
             "Authorization: Bearer <key>\n\n"
             f"Sample cURL:\n{curl_cmd}"
         )
-        buttons = MDDialogButtonContainer(
-            Widget(),
+        buttons = stacked_actions([
             MDButton(
                 MDButtonText(text="Copy URL"),
                 style="text",
@@ -1431,8 +1535,7 @@ class OpenSmsApp(MDApp):
                 style="text",
                 on_release=self.txt_dialog_closer
             ),
-            spacing="8dp",
-        )
+        ])
         self.show_text_dialog(
             "Quick Connect",
             content_text,
@@ -1510,19 +1613,29 @@ class OpenSmsApp(MDApp):
     def events(self, instance, keyboard, keycode, text, modifiers):
         """Handle mobile device back button."""
         if keyboard in (1001, 27):
-            if self.txt_dialog:
-                self.txt_dialog_closer()
-                return True
-            try:
-                if hasattr(self.root, 'ids') and 'nav_drawer' in self.root.ids and self.root.ids.nav_drawer.state == "open":
-                    self.close_nav_drawer()
-                    return True
-            except Exception:
-                pass
-            if self.root.ids.screen_manager.current in ["Settings", "Logs", "Mesh", "System", "API", "Messages"]:
-                self.back_button_action()
-                return True
+            return self.perform_back()
         return False
+
+    def _drawer_open(self) -> bool:
+        try:
+            return hasattr(self.root, 'ids') and 'nav_drawer' in self.root.ids and self.root.ids.nav_drawer.state == "open"
+        except Exception:
+            return False
+
+    def back_would_navigate(self) -> bool:
+        """True while Back has something to do inside the app (so the system must not take it)."""
+        return back_nav.back_action(bool(self.txt_dialog), self._drawer_open(), self.root.ids.screen_manager.current) is not None
+
+    def perform_back(self) -> bool:
+        """Close a dialog, then the drawer, then go back one screen. False at the home screen (the system leaves the app)."""
+        action = back_nav.back_action(bool(self.txt_dialog), self._drawer_open(), self.root.ids.screen_manager.current)
+        if action == "dialog":
+            self.txt_dialog_closer()
+        elif action == "drawer":
+            self.close_nav_drawer()
+        elif action == "screen":
+            self.back_button_action()
+        return action is not None
 
     def on_stop(self):
         # The gateway is a background service: closing or swiping away the app leaves it running.

@@ -3,6 +3,7 @@ import time
 from threading import Thread
 
 from kivymd.app import MDApp
+from kivymd.uix.gridlayout import MDGridLayout
 from kivymd.uix.boxlayout import MDBoxLayout
 from kivymd.uix.button import MDButton, MDButtonText, MDButtonIcon
 from kivymd.uix.dialog import MDDialogButtonContainer, MDDialogContentContainer
@@ -12,29 +13,35 @@ from kivymd.uix.textfield import MDTextField, MDTextFieldHintText
 from kivy.clock import Clock
 from kivy.core.clipboard import Clipboard
 from kivy.lang import Builder
+from kivy.core.window import Window
+import ui.kv  # noqa: F401  (KV globals SP_*, R_*, TOUCH)
 from kivy.metrics import dp
 from kivy.properties import StringProperty, BooleanProperty, ListProperty
 from kivy.uix.widget import Widget
 
 from services.dbMgr import DatabaseManager
+from services.urlGuard import check_url
 from services import uiFormat as U
 from services import authSvc
+from ui.widgets import set_button_style
+from ui.dialogs import stacked_actions
+from ui.tokens import control_font_factor
 from screens.components import StatusChip, EmptyState, SkeletonRow, card_color  # noqa: F401
 
 Builder.load_string('''
 <KeyRow>:
     orientation: "vertical"
     adaptive_height: True
-    padding: dp(14), dp(12)
-    spacing: dp(6)
-    radius: [dp(12)]
+    padding: SP_LG, SP_MD
+    spacing: SP_SM
+    radius: [R_MD]
     theme_bg_color: "Custom"
     md_bg_color: root.bg_color
 
     MDBoxLayout:
         orientation: "horizontal"
         adaptive_height: True
-        spacing: dp(8)
+        spacing: SP_SM
 
         MDLabel:
             text: root.title
@@ -48,7 +55,7 @@ Builder.load_string('''
         StatusChip:
             text: root.state_text
             icon: "check-circle-outline" if root.active else "cancel"
-            chip_color: [0.15, 0.65, 0.30, 1] if root.active else [0.60, 0.60, 0.65, 1]
+            chip_color: app.ui.success if root.active else app.ui.neutral
 
     MDLabel:
         text: root.prefix + "   \u2022   " + root.scopes
@@ -67,7 +74,7 @@ Builder.load_string('''
     MDBoxLayout:
         id: actions
         adaptive_height: True
-        padding: 0, dp(4), 0, 0
+        padding: 0, SP_XS, 0, 0
 
         Widget:
 
@@ -82,16 +89,16 @@ Builder.load_string('''
 
 <ApiKeysBox>:
     orientation: "vertical"
-    spacing: dp(8)
+    spacing: SP_SM
 
     MDBoxLayout:
         orientation: "vertical"
         adaptive_height: True
-        padding: dp(14)
-        spacing: dp(8)
-        radius: [dp(16)]
+        padding: SP_LG
+        spacing: SP_SM
+        radius: [R_LG]
         theme_bg_color: "Custom"
-        md_bg_color: [0.08, 0.28, 0.52, 0.16] if app.theme_style == "Light" else [0.09, 0.22, 0.38, 0.8]
+        md_bg_color: app.ui.header
 
         MDLabel:
             text: "API keys"
@@ -116,16 +123,16 @@ Builder.load_string('''
             MDButtonText:
                 text: "Generate New API Key"
 
-        MDBoxLayout:
-            orientation: "horizontal"
+        MDGridLayout:
+            cols: 2 if root.width >= dp(340) * FS else 1
             adaptive_height: True
-            spacing: dp(8)
+            spacing: SP_SM
             size_hint_x: 1
 
             MDButton:
                 style: "tonal"
                 size_hint_x: 0.5
-                height: dp(44)
+                height: TOUCH
                 on_release: root.show_webhooks_dialog()
                 MDButtonIcon:
                     icon: "webhook"
@@ -135,7 +142,7 @@ Builder.load_string('''
             MDButton:
                 style: "tonal"
                 size_hint_x: 0.5
-                height: dp(44)
+                height: TOUCH
                 on_release: root.show_quick_connect_dialog()
                 MDButtonIcon:
                     icon: "link-variant"
@@ -149,8 +156,8 @@ Builder.load_string('''
             id: list_box
             orientation: "vertical"
             adaptive_height: True
-            spacing: dp(8)
-            padding: dp(4), dp(4), dp(4), dp(16)
+            spacing: SP_SM
+            padding: SP_XS, SP_XS, SP_XS, SP_LG
 ''')
 
 
@@ -221,15 +228,14 @@ class ApiKeysBox(MDBoxLayout):
         box = self.ids.list_box
         box.clear_widgets()
         if err:
-            box.add_widget(EmptyState(icon="alert-circle-outline", title="Could not load keys", subtitle=err))
-            retry = MDButton(MDButtonText(text="Retry"), style="tonal", pos_hint={"center_x": 0.5})
-            retry.bind(on_release=lambda *_: self.reload())
-            box.add_widget(retry)
+            box.add_widget(EmptyState(icon="alert-circle-outline", title="Could not load keys", subtitle=err,
+                                      action_text="Retry", action_callback=self.reload))
             return
         if not rows:
             box.add_widget(EmptyState(
                 icon="key-outline", title="No API keys yet",
-                subtitle="Create a key so your apps can call the gateway. Without one every request is refused."))
+                subtitle="Create a key so your apps can call the gateway. Without one every request is refused.",
+                action_text="Generate your first key", action_callback=self.show_create_dialog))
             return
         theme = self._theme()
         # active keys first, then revoked
@@ -241,16 +247,16 @@ class ApiKeysBox(MDBoxLayout):
         app = self._app()
         state = {"scopes": {"sms:write", "sms:read"}}
 
-        name_field = MDTextField(MDTextFieldHintText(text="Key name (e.g. Home server)"), mode="outlined",
+        name_field = MDTextField(MDTextFieldHintText(text="Key name"), mode="outlined",
                                  input_type="text", size_hint_y=None, height=dp(56))
-        error_lbl = MDLabel(text="", theme_text_color="Custom", text_color=(0.85, 0.25, 0.25, 1),
+        error_lbl = MDLabel(text="", theme_text_color="Custom", text_color=MDApp.get_running_app().ui.error,
                             font_style="Label", role="medium", adaptive_height=True)
         note_lbl = MDLabel(text="", theme_text_color="Secondary", font_style="Label", role="medium", adaptive_height=True)
         toggles = {}
 
         def refresh_toggles():
             for scope, btn in toggles.items():
-                btn.style = "filled" if scope in state["scopes"] else "outlined"
+                set_button_style(btn, "filled" if scope in state["scopes"] else "outlined")
             note_lbl.text = ("Admin keys can create and revoke keys and call /control/. Keep them private."
                              if "admin" in state["scopes"] else "")
 
@@ -266,7 +272,8 @@ class ApiKeysBox(MDBoxLayout):
             error_lbl.text = ""
             refresh_toggles()
 
-        row = MDBoxLayout(orientation="horizontal", adaptive_height=True, spacing=dp(6))
+        # three scope toggles do not fit one row inside a dialog on a 320 dp phone: wrap into two rows there
+        row = MDGridLayout(cols=3 if Window.width >= dp(360) * control_font_factor() else 2, adaptive_height=True, spacing=dp(8))
         for scope, label in (("sms:write", "Send"), ("sms:read", "Read"), ("admin", "Admin")):
             b = MDButton(MDButtonText(text=label), style="outlined")
             b.bind(on_release=lambda _b, s=scope: toggle(s))
@@ -280,7 +287,7 @@ class ApiKeysBox(MDBoxLayout):
         content.add_widget(note_lbl)
         content.add_widget(error_lbl)
 
-        create_btn = MDButton(MDButtonText(text="Create", theme_text_color="Custom", text_color="green"), style="text")
+        create_btn = MDButton(MDButtonText(text="Create", theme_text_color="Custom", text_color=MDApp.get_running_app().ui.success), style="text")
 
         def do_create(*_):
             if self._busy:           # prevent duplicate submissions
@@ -350,7 +357,7 @@ class ApiKeysBox(MDBoxLayout):
         buttons = MDDialogButtonContainer(
             Widget(),
             MDButton(MDButtonText(text="Cancel"), style="text", on_release=app.txt_dialog_closer),
-            MDButton(MDButtonText(text="Revoke", theme_text_color="Custom", text_color="red"), style="text",
+            MDButton(MDButtonText(text="Revoke", theme_text_color="Custom", text_color=MDApp.get_running_app().ui.error), style="text",
                      on_release=do_revoke),
             spacing="8dp",
         )
@@ -385,7 +392,7 @@ class ApiKeysBox(MDBoxLayout):
                 btn_row = MDBoxLayout(orientation="horizontal", adaptive_height=True, spacing=dp(8))
                 test_b = MDButton(MDButtonText(text="Test"), style="text")
                 test_b.bind(on_release=lambda *_, hid=h["id"]: self._test_webhook(hid))
-                del_b = MDButton(MDButtonText(text="Delete", theme_text_color="Custom", text_color="red"), style="text")
+                del_b = MDButton(MDButtonText(text="Delete", theme_text_color="Custom", text_color=MDApp.get_running_app().ui.error), style="text")
                 del_b.bind(on_release=lambda *_, hid=h["id"], hurl=h.get("url", ""): self._confirm_delete_webhook(hid, hurl))
                 btn_row.add_widget(test_b)
                 btn_row.add_widget(del_b)
@@ -394,8 +401,7 @@ class ApiKeysBox(MDBoxLayout):
                 h_box.add_widget(btn_row)
                 content.add_widget(h_box)
 
-        buttons = MDDialogButtonContainer(
-            Widget(),
+        buttons = stacked_actions([
             MDButton(
                 MDButtonText(text="Add Webhook"),
                 style="text",
@@ -406,8 +412,7 @@ class ApiKeysBox(MDBoxLayout):
                 style="text",
                 on_release=app.txt_dialog_closer
             ),
-            spacing="8dp",
-        )
+        ])
         app.show_text_dialog("Delivery Webhooks", "Notify your HTTP service on message delivery.", content, buttons)
 
     def show_add_webhook_dialog(self):
@@ -427,7 +432,7 @@ class ApiKeysBox(MDBoxLayout):
         error_lbl = MDLabel(
             text="",
             theme_text_color="Custom",
-            text_color=(0.85, 0.25, 0.25, 1),
+            text_color=MDApp.get_running_app().ui.error,
             font_style="Label",
             role="medium",
             adaptive_height=True
@@ -442,6 +447,10 @@ class ApiKeysBox(MDBoxLayout):
             raw_url = url_field.text.strip()
             if not (raw_url.startswith("http://") or raw_url.startswith("https://")):
                 error_lbl.text = "URL must start with http:// or https://"
+                return
+            blocked = check_url(raw_url)
+            if blocked:
+                error_lbl.text = blocked
                 return
             try:
                 secret = secret_field.text.strip() or None
@@ -460,7 +469,7 @@ class ApiKeysBox(MDBoxLayout):
                 on_release=lambda *_: (app.txt_dialog_closer(), self.show_webhooks_dialog())
             ),
             MDButton(
-                MDButtonText(text="Save", theme_text_color="Custom", text_color="green"),
+                MDButtonText(text="Save", theme_text_color="Custom", text_color=MDApp.get_running_app().ui.success),
                 style="text",
                 on_release=do_add
             ),
@@ -503,7 +512,7 @@ class ApiKeysBox(MDBoxLayout):
         buttons = MDDialogButtonContainer(
             Widget(),
             MDButton(MDButtonText(text="Cancel"), style="text", on_release=lambda *_: (app.txt_dialog_closer(), self.show_webhooks_dialog())),
-            MDButton(MDButtonText(text="Delete", theme_text_color="Custom", text_color="red"), style="text", on_release=do_delete),
+            MDButton(MDButtonText(text="Delete", theme_text_color="Custom", text_color=MDApp.get_running_app().ui.error), style="text", on_release=do_delete),
             spacing="8dp",
         )
         app.show_text_dialog("Delete Webhook?", f"Delete webhook destination:\n{url}", None, buttons)

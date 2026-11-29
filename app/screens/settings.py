@@ -21,16 +21,19 @@ Builder.load_string('''
 
     # Top Action Buttons
     MDBoxLayout:
-        orientation: "horizontal"
+        # side by side while they fit, stacked on narrow screens / large fonts
+        orientation: "horizontal" if root.width >= dp(340) * FS else "vertical"
         adaptive_height: True
         adaptive_width: True
-        spacing: dp(12)
+        spacing: SP_MD
         pos_hint: {"center_x": .5}
-        padding: dp(8), dp(4)
+        padding: SP_SM, SP_XS
 
         MDButton:
+            size_hint_y: None
+            height: TOUCH
             theme_bg_color: "Custom"
-            md_bg_color: [0.1, 0.65, 0.35, 1]
+            md_bg_color: app.ui.go
             on_release: app.save_settings(self)
             MDButtonIcon:
                 icon: "content-save"
@@ -40,8 +43,10 @@ Builder.load_string('''
                 color: "white"
 
         MDButton:
+            size_hint_y: None
+            height: TOUCH
             theme_bg_color: "Custom"
-            md_bg_color: [0.35, 0.35, 0.35, 1]
+            md_bg_color: app.ui.neutral_solid
             on_release: app.confirm_reset_settings()
             MDButtonIcon:
                 icon: "restore"
@@ -68,7 +73,7 @@ Builder.load_string('''
                 padding: dp(14)
                 spacing: dp(8)
                 theme_bg_color: "Custom"
-                md_bg_color: [0.08, 0.28, 0.52, 0.12] if app.theme_style == "Light" else [0.09, 0.2, 0.35, 0.6]
+                md_bg_color: app.ui.card_raised
 
                 MDLabel:
                     text: "Application & Updates"
@@ -88,8 +93,8 @@ Builder.load_string('''
                         pos_hint: {"center_y": 0.5}
                         icon_active: "check"
                         icon_inactive: "close"
-                        icon_active_color: "green"
-                        track_color_active: "green"
+                        icon_active_color: "white"
+                        track_color_active: app.ui.go
                         on_active: app.toggle_auto_update(self, self.active)
 
                 MDBoxLayout:
@@ -98,6 +103,8 @@ Builder.load_string('''
                     spacing: dp(8)
 
                     MDButton:
+                        size_hint_y: None
+                        height: TOUCH
                         style: "tonal"
                         on_release: app.check_for_updates_manually()
                         MDButtonIcon:
@@ -122,7 +129,7 @@ Builder.load_string('''
                 padding: dp(14)
                 spacing: dp(8)
                 theme_bg_color: "Custom"
-                md_bg_color: [0.08, 0.28, 0.52, 0.08] if app.theme_style == "Light" else [0.09, 0.18, 0.28, 0.5]
+                md_bg_color: app.ui.card
 
                 MDLabel:
                     text: "Telephony & Cellular"
@@ -139,6 +146,8 @@ Builder.load_string('''
                         id: sim_slot_supporting_txt
                         text: "Auto-detect (System default)"
                     MDButton:
+                        size_hint_y: None
+                        height: TOUCH
                         id: sim_cycle_btn
                         style: "tonal"
                         pos_hint: {"center_y": 0.5}
@@ -155,7 +164,7 @@ Builder.load_string('''
                 padding: dp(14)
                 spacing: dp(8)
                 theme_bg_color: "Custom"
-                md_bg_color: [0.08, 0.28, 0.52, 0.08] if app.theme_style == "Light" else [0.09, 0.18, 0.28, 0.5]
+                md_bg_color: app.ui.card
 
                 MDLabel:
                     text: "Gateway & Power"
@@ -176,8 +185,8 @@ Builder.load_string('''
                         pos_hint: {"center_y": 0.5}
                         icon_active: "check"
                         icon_inactive: "close"
-                        icon_active_color: "green"
-                        track_color_active: "green"
+                        icon_active_color: "white"
+                        track_color_active: app.ui.go
                         on_active: app.toggle_auto_start(self, self.active)
 
                 # Port Number
@@ -212,8 +221,8 @@ Builder.load_string('''
                         pos_hint: {"center_y": 0.5}
                         icon_active: "check"
                         icon_inactive: "close"
-                        icon_active_color: "green"
-                        track_color_active: "green"
+                        icon_active_color: "white"
+                        track_color_active: app.ui.go
                         on_active: app.toggle_wakelock_setting(self, self.active)
 
                 # Battery optimisation (keeps the gateway alive while the screen is off)
@@ -242,6 +251,36 @@ Builder.load_string('''
                         icon_active: "check"
                         icon_inactive: "close"
                         on_active: app.toggle_theme(self, self.active)
+
+                # Reduced effects
+                MDListItem:
+                    MDListItemLeadingIcon:
+                        icon: "motion-pause-outline"
+                    MDListItemHeadlineText:
+                        text: "Reduce animations"
+                    MDListItemSupportingText:
+                        text: "Switch screens instantly and keep loading placeholders still. Always on for low-memory phones and when system animations are off."
+                    MDSwitch:
+                        id: reduce_motion_sw
+                        pos_hint: {"center_y": 0.5}
+                        icon_active: "check"
+                        icon_inactive: "close"
+                        on_active: app.toggle_reduce_motion(self, self.active)
+
+                # Dynamic colour (Android 12+)
+                MDListItem:
+                    MDListItemLeadingIcon:
+                        icon: "palette-outline"
+                    MDListItemHeadlineText:
+                        text: "Match wallpaper colours"
+                    MDListItemSupportingText:
+                        text: "Use your wallpaper's colours for buttons and accents (Android 12 and newer)"
+                    MDSwitch:
+                        id: dynamic_color_sw
+                        pos_hint: {"center_y": 0.5}
+                        icon_active: "check"
+                        icon_inactive: "close"
+                        on_active: app.toggle_dynamic_color(self, self.active)
 
                 # API Key Management
                 MDListItem:

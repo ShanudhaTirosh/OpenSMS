@@ -14,6 +14,7 @@ from typing import Optional, Dict, Any
 import requests
 
 from app_version import __version__
+from services.urlGuard import check_resolved
 
 _webhook_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="opensms-webhooks")
 
@@ -44,8 +45,12 @@ def send_webhook_request(
         sig = build_signature(payload_bytes, secret)
         headers["X-OpenSMS-Signature"] = f"sha256={sig}"
 
+    blocked = check_resolved(url)
+    if blocked:
+        return False, None, blocked
     try:
-        resp = requests.post(url, data=payload_bytes, headers=headers, timeout=timeout)
+        # allow_redirects=False: a redirect must not carry the payload to an address the guard never checked
+        resp = requests.post(url, data=payload_bytes, headers=headers, timeout=timeout, allow_redirects=False)
         success = 200 <= resp.status_code < 300
         return success, resp.status_code, None if success else f"HTTP {resp.status_code}"
     except Exception as e:

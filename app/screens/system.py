@@ -6,6 +6,7 @@ import time
 from threading import Thread
 
 from kivymd.app import MDApp
+from kivymd.uix.list import MDListItem, MDListItemLeadingIcon, MDListItemHeadlineText
 from kivymd.uix.boxlayout import MDBoxLayout
 from kivymd.uix.button import MDButton, MDButtonText, MDButtonIcon
 from kivymd.uix.dialog import MDDialogButtonContainer
@@ -18,17 +19,20 @@ from kivy.uix.widget import Widget
 
 from app_version import __version__, UPDATE_REPO
 from services.dbMgr import DatabaseManager
+from services.exportSvc import write_messages_csv
+from services.shareSvc import share_file
 from services import diagnostics as D
 from services.lifecycle import resp_is_fresh
 from services.smsApi import get_active_sims_with_status
 from services.tailscaleSvc import TailscaleService
+from ui.tokens import palette
 from screens.components import EmptyState, SkeletonRow, card_color  # noqa: F401 (registers KV rules)
 
-_LEVEL = {
-    D.OK: ("check-circle-outline", (0.15, 0.65, 0.30, 1)),
-    D.INFO: ("information-outline", (0.45, 0.50, 0.60, 1)),
-    D.WARN: ("alert-outline", (0.85, 0.60, 0.10, 1)),
-    D.ERROR: ("close-circle-outline", (0.80, 0.25, 0.25, 1)),
+_LEVEL = {   # diagnostic level -> (icon, design-token tone)
+    D.OK: ("check-circle-outline", "success"),
+    D.INFO: ("information-outline", "neutral"),
+    D.WARN: ("alert-outline", "warning"),
+    D.ERROR: ("close-circle-outline", "error"),
 }
 
 Builder.load_string('''
@@ -77,7 +81,7 @@ Builder.load_string('''
         spacing: dp(8)
         radius: [dp(16)]
         theme_bg_color: "Custom"
-        md_bg_color: [0.08, 0.28, 0.52, 0.16] if app.theme_style == "Light" else [0.09, 0.22, 0.38, 0.8]
+        md_bg_color: app.ui.header
 
         MDLabel:
             text: root.overall_text
@@ -86,9 +90,9 @@ Builder.load_string('''
             adaptive_height: True
 
         MDGridLayout:
-            cols: 2
+            cols: 2 if root.width >= dp(360) * FS else 1
             adaptive_height: True
-            spacing: dp(8)
+            spacing: SP_SM
 
             MDButton:
                 style: "filled"
@@ -128,8 +132,9 @@ class DiagRow(MDBoxLayout):
 
     def __init__(self, row: dict, **kw):
         super().__init__(**kw)
-        self.icon, color = _LEVEL.get(row["level"], _LEVEL[D.INFO])
-        self.icon_color = list(color)
+        self.icon, tone = _LEVEL.get(row["level"], _LEVEL[D.INFO])
+        app = MDApp.get_running_app()
+        self.icon_color = list(getattr(palette(getattr(app, "theme_style", "Light")), tone))
         self.text = f"{row['label']}: {row['value']}"
         self.hint = row.get("hint") or ""
 
@@ -266,22 +271,34 @@ class SystemBox(MDBoxLayout):
                 ("Clear messages older than 30 days", "delete-clock-outline", lambda *_: self._confirm_clear(30)),
                 ("Clear all finished messages", "delete-sweep-outline", lambda *_: self._confirm_clear(None)),
                 ("Battery settings", "battery-heart-variant", lambda *_: self._app().open_battery_settings())):
-            b = MDButton(MDButtonIcon(icon=icon), MDButtonText(text=text), style="outlined", height=dp_(48))
-            b.bind(on_release=handler)
-            card.add_widget(b)
+            row = MDListItem(MDListItemLeadingIcon(icon=icon), MDListItemHeadlineText(text=text),
+                             theme_bg_color="Custom", md_bg_color=palette(theme).card_raised)
+            row.bind(on_release=handler)           # list rows wrap long text and grow with the system font size
+            card.add_widget(row)
         return card
 
     def export_csv(self):
         app = self._app()
-        try:
-            csv_data = DatabaseManager.get_instance(app.config_dir).export_messages_csv(limit=1000)
-            dest = os.path.join(app.config_dir, "opensms_export.csv")
-            with open(dest, "w", encoding="utf-8") as f:
-                f.write(csv_data)
-            Clipboard.copy(csv_data)
-            app.show_toast_msg("Exported messages to opensms_export.csv & clipboard")
-        except Exception as e:
-            app.show_toast_msg(f"Export error: {e}", is_error=True)
+        db = DatabaseManager.get_instance(app.config_dir)
+
+        def worker():
+            err = dest = None
+            try:
+                dest, _ = write_messages_csv(db, app.config_dir)
+            except Exception as e:
+                err = e
+
+            def done(dt):
+                if err is not None:
+                    app.show_toast_msg(f"Export error: {err}", is_error=True)
+                    return
+                # Message bodies and numbers go to a file shared on request, never to the system clipboard
+                if share_file(dest, "text/csv", "Export OpenSMS messages"):
+                    app.show_toast_msg("Exported messages. Choose where to send the file.")
+                else:
+                    app.show_toast_msg(f"Exported messages to {dest}")
+            Clock.schedule_once(done, 0)
+        Thread(target=worker, daemon=True).start()
 
     def _confirm_clear(self, days):
         app = self._app()
@@ -303,7 +320,7 @@ class SystemBox(MDBoxLayout):
         buttons = MDDialogButtonContainer(
             Widget(),
             MDButton(MDButtonText(text="Cancel"), style="text", on_release=app.txt_dialog_closer),
-            MDButton(MDButtonText(text="Delete", theme_text_color="Custom", text_color="red"), style="text", on_release=do_clear),
+            MDButton(MDButtonText(text="Delete", theme_text_color="Custom", text_color=MDApp.get_running_app().ui.error), style="text", on_release=do_clear),
             spacing="8dp",
         )
         app.show_text_dialog(f"Delete {what}?",

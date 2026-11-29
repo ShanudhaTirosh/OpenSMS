@@ -20,6 +20,8 @@ Design (audit TS-01, see IMPLEMENTATION_PLAN.md section E, option A):
 
 import ipaddress
 import socket
+import threading
+import time
 from services.pathMgr import get_network_interfaces_info, get_vpn_networks
 
 BIND_ALL = "all"
@@ -164,6 +166,38 @@ def probe_listener(ip: str, port: int, timeout: float = 1.0) -> bool:
         return False
 
 
+# --- raw network scan + cache (Stage 1) -------------------------------------------------------------------------
+# Scanning is the expensive part (JNI interface enumeration, a UDP probe and a hostname lookup that can block on a
+# bad network). The UI used to repeat it five times per refresh on the UI thread. Only the RAW scan is cached;
+# classification (bind mode, port) is a cheap pure function, so a cached scan never gives a wrong bind-mode answer.
+#   max_age = 0.0   always scan now (default: the behaviour before Stage 1)
+#   max_age = 5.0   reuse a scan that is at most 5 seconds old
+#   max_age = None  reuse whatever was scanned last, scan only if nothing was ever scanned (use on the UI thread)
+_scan_lock = threading.Lock()
+_scan_cache = {"at": None, "net": None, "vpn": None}
+
+
+def reset_scan_cache() -> None:
+    with _scan_lock:
+        _scan_cache.update(at=None, net=None, vpn=None)
+
+
+def scan_network(max_age=0.0):
+    """-> (net_info, vpn_networks). vpn_networks is None when the OS could not be asked."""
+    with _scan_lock:
+        at, net, vpn = _scan_cache["at"], _scan_cache["net"], _scan_cache["vpn"]
+    if at is not None and (max_age is None or (max_age > 0 and time.monotonic() - at <= max_age)):
+        return net, vpn
+    net = get_network_interfaces_info()          # slow: keep it outside the lock
+    try:
+        vpn = get_vpn_networks()
+    except Exception:
+        vpn = None
+    with _scan_lock:
+        _scan_cache.update(at=time.monotonic(), net=net, vpn=vpn)
+    return net, vpn
+
+
 class TailscaleService:
     """Thin facade kept for the UI. Holds NO credentials and NO connection state."""
 
@@ -179,13 +213,13 @@ class TailscaleService:
     def disconnect_key(cls) -> dict:
         return {"success": True, "message": "Nothing to disconnect: OpenSMS keeps no Tailscale credential."}
 
+    @staticmethod
+    def scan(max_age=0.0):
+        return scan_network(max_age)
+
     @classmethod
-    def get_status(cls, port=None, bind_mode: str = BIND_ALL, probe: bool = False) -> dict:
-        net_info = get_network_interfaces_info()
-        try:
-            vpn = get_vpn_networks()
-        except Exception:
-            vpn = None
+    def get_status(cls, port=None, bind_mode: str = BIND_ALL, probe: bool = False, max_age=0.0) -> dict:
+        net_info, vpn = scan_network(max_age)
         status = classify(net_info, vpn, port=port, bind_mode=bind_mode)
         if probe and port and status["ip"]:
             return classify(net_info, vpn, port=port, bind_mode=bind_mode,
@@ -193,9 +227,9 @@ class TailscaleService:
         return status
 
     @classmethod
-    def get_preferred_endpoint(cls, port: int = 9292, bind_mode: str = BIND_ALL) -> tuple[str, str]:
+    def get_preferred_endpoint(cls, port: int = 9292, bind_mode: str = BIND_ALL, max_age=0.0) -> tuple[str, str]:
         """(endpoint_url, network_type) that a remote client can actually use under `bind_mode`."""
-        status = cls.get_status(bind_mode=bind_mode)
+        status = cls.get_status(bind_mode=bind_mode, max_age=max_age)
         mode = normalize_bind_mode(bind_mode)
         if mode == BIND_LOCALHOST:
             return f"http://127.0.0.1:{port}/sms/", "This device only"

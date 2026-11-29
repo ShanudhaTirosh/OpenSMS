@@ -37,7 +37,8 @@ Builder.load_string('''
                 padding: dp(16)
                 spacing: dp(8)
                 theme_bg_color: "Custom"
-                md_bg_color: [0.10, 0.45, 0.30, 0.14] if app.theme_style == "Light" else [0.10, 0.30, 0.22, 0.7]
+                # connected: green; available but off: neutral; not compiled into this build: amber (it is not a success state)
+                md_bg_color: app.ui.success_bg if root.emb_connected else (app.ui.card if root.emb_available else app.ui.warning_bg)
 
                 MDLabel:
                     text: root.emb_title
@@ -63,7 +64,7 @@ Builder.load_string('''
                     disabled: not root.emb_can_connect
 
                     MDTextFieldHintText:
-                        text: "Auth key or API token (tskey-...)"
+                        text: "Auth key or API token"
 
                 MDTextField:
                     id: emb_host
@@ -75,7 +76,7 @@ Builder.load_string('''
                     disabled: not root.emb_can_connect
 
                     MDTextFieldHintText:
-                        text: "Device name (optional, e.g. opensms-phone)"
+                        text: "Device (optional)"
 
                 MDTextField:
                     id: emb_ctrl
@@ -87,14 +88,16 @@ Builder.load_string('''
                     disabled: not root.emb_can_connect
 
                     MDTextFieldHintText:
-                        text: "Control server URL (optional, e.g. Headscale)"
+                        text: "Server (optional)"
 
-                MDBoxLayout:
-                    orientation: 'horizontal'
+                MDGridLayout:
+                    cols: 3 if root.width >= dp(360) * FS else 1
                     adaptive_height: True
-                    spacing: dp(6)
+                    spacing: SP_SM
 
                     MDButton:
+                        size_hint_y: None
+                        height: TOUCH
                         style: "filled"
                         size_hint_x: 0.4
                         disabled: not root.emb_can_connect
@@ -103,6 +106,8 @@ Builder.load_string('''
                             text: "Connect"
 
                     MDButton:
+                        size_hint_y: None
+                        height: TOUCH
                         style: "outlined"
                         size_hint_x: 0.35
                         disabled: not root.emb_can_disconnect
@@ -111,6 +116,8 @@ Builder.load_string('''
                             text: "Disconnect"
 
                     MDButton:
+                        size_hint_y: None
+                        height: TOUCH
                         style: "text"
                         size_hint_x: 0.25
                         disabled: not root.emb_can_forget
@@ -140,7 +147,7 @@ Builder.load_string('''
                 padding: dp(16)
                 spacing: dp(10)
                 theme_bg_color: "Custom"
-                md_bg_color: [0.08, 0.28, 0.52, 0.16] if app.theme_style == "Light" else [0.09, 0.22, 0.38, 0.8]
+                md_bg_color: app.ui.header
 
                 MDLabel:
                     text: "API listening mode"
@@ -160,12 +167,14 @@ Builder.load_string('''
                     adaptive_height: True
                     spacing: dp(8)
 
-                    MDBoxLayout:
-                        orientation: 'horizontal'
+                    MDGridLayout:
+                        cols: 2 if root.width >= dp(340) * FS else 1
                         adaptive_height: True
-                        spacing: dp(8)
+                        spacing: SP_SM
 
                         MDButton:
+                            size_hint_y: None
+                            height: TOUCH
                             style: "filled" if root.bind_mode == "all" else "outlined"
                             size_hint_x: 0.5
                             on_release: app.set_bind_mode("all")
@@ -173,6 +182,8 @@ Builder.load_string('''
                                 text: "All networks"
 
                         MDButton:
+                            size_hint_y: None
+                            height: TOUCH
                             style: "filled" if root.bind_mode == "tailscale" else "outlined"
                             size_hint_x: 0.5
                             on_release: app.set_bind_mode("tailscale")
@@ -180,6 +191,8 @@ Builder.load_string('''
                                 text: "Tailscale only"
 
                     MDButton:
+                        size_hint_y: None
+                        height: TOUCH
                         style: "filled" if root.bind_mode == "localhost" else "outlined"
                         size_hint_x: 1
                         on_release: app.set_bind_mode("localhost")
@@ -194,7 +207,7 @@ Builder.load_string('''
                 padding: dp(16)
                 spacing: dp(10)
                 theme_bg_color: "Custom"
-                md_bg_color: [0.05, 0.25, 0.45, 0.12] if app.theme_style == "Light" else [0.08, 0.18, 0.32, 0.65]
+                md_bg_color: app.ui.card_raised
 
                 MDBoxLayout:
                     orientation: 'horizontal'
@@ -205,7 +218,7 @@ Builder.load_string('''
                         id: ts_status_icon
                         icon: "shield-check" if root.is_ts_connected else "shield-off"
                         theme_icon_color: "Custom"
-                        icon_color: [0.1, 0.75, 0.35, 1] if root.is_ts_connected else [0.85, 0.3, 0.3, 1]
+                        icon_color: app.ui.success if root.is_ts_connected else app.ui.error
                         pos_hint: {"center_y": 0.5}
 
                     MDLabel:
@@ -257,11 +270,13 @@ Builder.load_string('''
 
                 # Action Buttons (wrap on narrow phones instead of running off-screen)
                 MDGridLayout:
-                    cols: 2
+                    cols: 2 if root.width >= dp(340) * FS else 1
                     adaptive_height: True
-                    spacing: dp(8)
+                    spacing: SP_SM
 
                     MDButton:
+                        size_hint_y: None
+                        height: TOUCH
                         style: "filled"
                         on_release: root.copy_mesh_endpoint()
                         MDButtonIcon:
@@ -270,6 +285,8 @@ Builder.load_string('''
                             text: "Copy URL"
 
                     MDButton:
+                        size_hint_y: None
+                        height: TOUCH
                         style: "tonal"
                         on_release: app.open_or_install_tailscale()
                         MDButtonIcon:
@@ -278,6 +295,8 @@ Builder.load_string('''
                             text: "Tailscale app"
 
                     MDButton:
+                        size_hint_y: None
+                        height: TOUCH
                         style: "outlined"
                         on_release: root.refresh_status()
                         MDButtonIcon:
@@ -294,7 +313,7 @@ Builder.load_string('''
                 padding: dp(16)
                 spacing: dp(6)
                 theme_bg_color: "Custom"
-                md_bg_color: [0.08, 0.16, 0.32, 0.08] if app.theme_style == "Light" else [0.12, 0.18, 0.28, 0.5]
+                md_bg_color: app.ui.card
 
                 MDLabel:
                     text: "Diagnostics"
@@ -316,7 +335,7 @@ Builder.load_string('''
                 padding: dp(16)
                 spacing: dp(10)
                 theme_bg_color: "Custom"
-                md_bg_color: [0.08, 0.16, 0.32, 0.08] if app.theme_style == "Light" else [0.12, 0.18, 0.28, 0.5]
+                md_bg_color: app.ui.card
 
                 MDLabel:
                     text: "Client Code Snippets (Ready to paste in your app)"
@@ -326,11 +345,13 @@ Builder.load_string('''
 
                 # Language Selector Chips
                 MDGridLayout:
-                    cols: 3
+                    cols: 3 if root.width >= dp(340) * FS else 2
                     adaptive_height: True
-                    spacing: dp(6)
+                    spacing: SP_SM
 
                     MDButton:
+                        size_hint_y: None
+                        height: TOUCH
                         id: btn_lang_curl
                         style: "filled" if root.selected_lang == "curl" else "outlined"
                         on_release: root.select_lang("curl")
@@ -338,6 +359,8 @@ Builder.load_string('''
                             text: "cURL"
 
                     MDButton:
+                        size_hint_y: None
+                        height: TOUCH
                         id: btn_lang_py
                         style: "filled" if root.selected_lang == "python" else "outlined"
                         on_release: root.select_lang("python")
@@ -345,6 +368,8 @@ Builder.load_string('''
                             text: "Python"
 
                     MDButton:
+                        size_hint_y: None
+                        height: TOUCH
                         id: btn_lang_node
                         style: "filled" if root.selected_lang == "nodejs" else "outlined"
                         on_release: root.select_lang("nodejs")
@@ -352,6 +377,8 @@ Builder.load_string('''
                             text: "Node.js"
 
                     MDButton:
+                        size_hint_y: None
+                        height: TOUCH
                         id: btn_lang_php
                         style: "filled" if root.selected_lang == "php" else "outlined"
                         on_release: root.select_lang("php")
@@ -359,6 +386,8 @@ Builder.load_string('''
                             text: "PHP"
 
                     MDButton:
+                        size_hint_y: None
+                        height: TOUCH
                         id: btn_lang_go
                         style: "filled" if root.selected_lang == "go" else "outlined"
                         on_release: root.select_lang("go")
@@ -377,6 +406,8 @@ Builder.load_string('''
                     height: dp(140)
 
                 MDButton:
+                    size_hint_y: None
+                    height: TOUCH
                     style: "tonal"
                     pos_hint: {"center_x": 0.5}
                     on_release: root.copy_snippet_code()
@@ -393,7 +424,7 @@ Builder.load_string('''
                 padding: dp(14)
                 spacing: dp(6)
                 theme_bg_color: "Custom"
-                md_bg_color: [0.08, 0.16, 0.32, 0.06] if app.theme_style == "Light" else [0.1, 0.15, 0.22, 0.4]
+                md_bg_color: app.ui.card
 
                 MDLabel:
                     text: "How Tailscale Remote Access works:"
@@ -523,12 +554,13 @@ class TailscaleBox(MDBoxLayout):
         self.bind_mode = mode
         self.bind_help_text = self._BIND_HELP.get(mode, "")
 
-        status = TailscaleService.get_status(port=port, bind_mode=mode)
+        # UI thread: classify the last scan (the app's worker keeps it fresh); never scan here
+        status = TailscaleService.get_status(port=port, bind_mode=mode, max_age=None)
         self.is_ts_connected = status["connected"]
         title, detail = self._STATE_TEXT.get(status["state"], self._STATE_TEXT["unknown"])
         self.state_title, self.state_detail = title, detail
 
-        endpoint, net_type = TailscaleService.get_preferred_endpoint(port, mode)
+        endpoint, net_type = TailscaleService.get_preferred_endpoint(port, mode, max_age=None)
         if status["connected"] and status["ip"]:
             self.ts_ip_text = status["ip"]
         else:
@@ -557,7 +589,7 @@ class TailscaleBox(MDBoxLayout):
         from kivymd.app import MDApp
         app = MDApp.get_running_app()
         mode = app.config_template.get("bind_mode", "all") if app else "all"
-        url, _ = TailscaleService.get_preferred_endpoint(self.port, mode)
+        url, _ = TailscaleService.get_preferred_endpoint(self.port, mode, max_age=None)
         if self.emb_connected and self.emb_endpoint:
             url = self.emb_endpoint
         Clipboard.copy(url)

@@ -5,6 +5,7 @@ from kivymd.uix.menu import MDDropdownMenu
 from kivymd.uix.button import MDButton, MDButtonIcon, MDButtonText
 
 from kivy.lang import Builder
+from ui.widgets import set_button_style
 from kivy.uix.widget import Widget
 from kivy.core.clipboard import Clipboard
 from kivy.properties import StringProperty, NumericProperty, ObjectProperty, ColorProperty
@@ -29,6 +30,8 @@ Builder.load_string('''
         pos_hint: {"center_x": .5}
 
         MDButton:
+            size_hint_y: None
+            height: TOUCH
             id: filter_all_btn
             style: "filled"
             on_release: root.set_filter("all")
@@ -36,6 +39,8 @@ Builder.load_string('''
                 text: "All"
 
         MDButton:
+            size_hint_y: None
+            height: TOUCH
             id: filter_err_btn
             style: "outlined"
             on_release: root.set_filter("error")
@@ -43,6 +48,8 @@ Builder.load_string('''
                 text: "Errors"
 
         MDButton:
+            size_hint_y: None
+            height: TOUCH
             id: filter_sms_btn
             style: "outlined"
             on_release: root.set_filter("sms")
@@ -96,9 +103,9 @@ class LogBox(MDBoxLayout):
         self.current_filter = filter_name
         # Update button styles
         try:
-            self.ids.filter_all_btn.style = "filled" if filter_name == "all" else "outlined"
-            self.ids.filter_err_btn.style = "filled" if filter_name == "error" else "outlined"
-            self.ids.filter_sms_btn.style = "filled" if filter_name == "sms" else "outlined"
+            set_button_style(self.ids.filter_all_btn, "filled" if filter_name == "all" else "outlined")
+            set_button_style(self.ids.filter_err_btn, "filled" if filter_name == "error" else "outlined")
+            set_button_style(self.ids.filter_sms_btn, "filled" if filter_name == "sms" else "outlined")
         except Exception:
             pass
         self.log_show()

@@ -7,23 +7,26 @@ import io
 from typing import Any, Dict, List, Optional
 
 # status -> (label, icon, rgba colour, plain-language explanation)
-# WCAG AA compliant contrast (>= 4.5:1 ratio against light backgrounds)
+# colours come from ui/tokens.py (light values here; status_info(status, style) returns the theme's own value)
+from ui.tokens import status_color
+
 STATUS_STYLE = {
-    "queued":    ("Queued",    "clock-outline",         (0.32, 0.35, 0.40, 1), "Accepted and waiting to be handed to the phone's SMS service."),
-    "submitted": ("Submitted", "send-clock-outline",    (0.12, 0.35, 0.75, 1), "Handed to Android. The radio result is not known yet."),
-    "sent":      ("Sent",      "check",                 (0.04, 0.45, 0.48, 1), "The network accepted every part. Delivery is only confirmed if your carrier returns a delivery report."),
-    "delivered": ("Delivered", "check-all",             (0.08, 0.50, 0.22, 1), "A delivery report confirmed every part reached the recipient's handset."),
-    "failed":    ("Failed",    "alert-circle-outline",  (0.72, 0.18, 0.18, 1), "The message was rejected or could not be sent."),
-    "unknown":   ("Unknown",   "help-circle-outline",   (0.68, 0.42, 0.05, 1), "No result was received (for example the app restarted). It may or may not have been sent."),
+    "queued":    ("Queued",    "clock-outline",         status_color("queued"),    "Accepted and waiting to be handed to the phone's SMS service."),
+    "submitted": ("Submitted", "send-clock-outline",    status_color("submitted"), "Handed to Android. The radio result is not known yet."),
+    "sent":      ("Sent",      "check",                 status_color("sent"),      "The network accepted every part. Delivery is only confirmed if your carrier returns a delivery report."),
+    "delivered": ("Delivered", "check-all",             status_color("delivered"), "A delivery report confirmed every part reached the recipient's handset."),
+    "failed":    ("Failed",    "alert-circle-outline",  status_color("failed"),    "The message was rejected or could not be sent."),
+    "unknown":   ("Unknown",   "help-circle-outline",   status_color("unknown"),   "No result was received (for example the app restarted). It may or may not have been sent."),
 }
 FILTERS = ["all", "queued", "submitted", "sent", "delivered", "failed", "unknown"]
 PAGE_SIZE = 25
 
 
-def status_info(status: Optional[str]) -> Dict[str, Any]:
+def status_info(status: Optional[str], style: str = "Light") -> Dict[str, Any]:
     key = (status or "").lower()
-    label, icon, color, help_text = STATUS_STYLE.get(
-        key, ((status or "?").title(), "help-circle-outline", (0.5, 0.5, 0.5, 1), "Unrecognised status."))
+    label, icon, _light, help_text = STATUS_STYLE.get(
+        key, ((status or "?").title(), "help-circle-outline", None, "Unrecognised status."))
+    color = status_color(key, style)
     return {"key": key, "label": label, "icon": icon, "color": color, "help": help_text}
 
 

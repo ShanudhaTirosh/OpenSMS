@@ -13,31 +13,39 @@ from kivymd.uix.textfield import MDTextField, MDTextFieldHintText
 from kivy.clock import Clock
 from kivy.core.clipboard import Clipboard
 from kivy.lang import Builder
+import ui.kv  # noqa: F401  (KV globals SP_*, R_*, TOUCH)
 from kivy.metrics import dp
 from kivy.properties import StringProperty, BooleanProperty, ListProperty
 from kivy.uix.behaviors import ButtonBehavior
 from kivy.uix.widget import Widget
 
 from services.dbMgr import DatabaseManager
+from services.exportSvc import write_messages_csv
+from services.shareSvc import share_file
 from services.outbox import write_outbox, validate_outgoing
 from services.smsApi import calculate_sms_segments
 from services import uiFormat as U
+from ui.dialogs import stacked_actions
+from ui.widgets import set_button_style
 from screens.components import StatusChip, EmptyState, SkeletonRow, card_color  # noqa: F401 (registers KV rules)
 
 Builder.load_string('''
 <MessageRow>:
     orientation: "horizontal"
     size_hint_y: None
-    height: dp(84)
-    padding: dp(12), dp(8)
-    spacing: dp(10)
-    radius: [dp(12)]
+    height: max(dp(84), row_text.minimum_height + SP_LG)   # grows with large system fonts instead of clipping
+    padding: SP_MD, SP_SM
+    spacing: SP_MD
+    radius: [R_MD]
     theme_bg_color: "Custom"
     md_bg_color: root.bg_color
 
     MDBoxLayout:
+        id: row_text
         orientation: "vertical"
-        spacing: dp(2)
+        adaptive_height: True
+        pos_hint: {"center_y": 0.5}
+        spacing: SP_XS
 
         MDLabel:
             text: root.recipient
@@ -72,13 +80,14 @@ Builder.load_string('''
 
 <MessagesBox>:
     orientation: "vertical"
-    spacing: dp(8)
+    spacing: SP_SM
 
     MDBoxLayout:
-        orientation: "horizontal"
+        # wide: search + actions on one row; narrow phones: search gets its own row so the hint is never covered
+        orientation: "horizontal" if root.width >= dp(400) * FS else "vertical"
         adaptive_height: True
-        spacing: dp(6)
-        padding: dp(4), dp(4), dp(4), 0
+        spacing: SP_SM
+        padding: SP_XS, SP_XS, SP_XS, 0
 
         MDTextField:
             id: search_inp
@@ -94,22 +103,33 @@ Builder.load_string('''
             MDTextFieldHintText:
                 text: "Search number or text"
 
-        MDIconButton:
-            icon: "refresh"
-            pos_hint: {"center_y": 0.5}
-            on_release: root.reload()
+        MDBoxLayout:
+            adaptive_size: True
+            spacing: SP_SM
+            pos_hint: {"right": 1, "center_y": 0.5}
 
-        MDIconButton:
-            icon: "file-download-outline"
-            style: "tonal"
-            pos_hint: {"center_y": 0.5}
-            on_release: root.export_csv()
+            MDIconButton:
+                icon: "refresh"
+                size_hint: None, None
+                size: TOUCH, TOUCH
+                pos_hint: {"center_y": 0.5}
+                on_release: root.reload()
 
-        MDIconButton:
-            icon: "message-plus-outline"
-            style: "tonal"
-            pos_hint: {"center_y": 0.5}
-            on_release: root.show_compose_dialog()
+            MDIconButton:
+                icon: "file-download-outline"
+                style: "tonal"
+                size_hint: None, None
+                size: TOUCH, TOUCH
+                pos_hint: {"center_y": 0.5}
+                on_release: root.export_csv()
+
+            MDIconButton:
+                icon: "message-plus-outline"
+                style: "tonal"
+                size_hint: None, None
+                size: TOUCH, TOUCH
+                pos_hint: {"center_y": 0.5}
+                on_release: root.show_compose_dialog()
 
     MDScrollView:
         do_scroll_y: False
@@ -120,8 +140,8 @@ Builder.load_string('''
             id: chip_box
             orientation: "horizontal"
             adaptive_width: True
-            spacing: dp(6)
-            padding: dp(4), dp(4)
+            spacing: SP_SM
+            padding: SP_XS, SP_XS
 
     MDLabel:
         text: root.range_text
@@ -129,7 +149,7 @@ Builder.load_string('''
         role: "medium"
         theme_text_color: "Secondary"
         adaptive_height: True
-        padding: dp(8), 0
+        padding: SP_SM, 0
 
     MDScrollView:
         do_scroll_x: False
@@ -138,8 +158,8 @@ Builder.load_string('''
             id: list_box
             orientation: "vertical"
             adaptive_height: True
-            spacing: dp(8)
-            padding: dp(4), dp(4), dp(4), dp(16)
+            spacing: SP_SM
+            padding: SP_XS, SP_XS, SP_XS, SP_LG
 ''')
 
 
@@ -154,7 +174,7 @@ class MessageRow(ButtonBehavior, MDBoxLayout):
 
     def __init__(self, msg: dict, on_open, theme_style: str = "Light", **kw):
         super().__init__(**kw)
-        info = U.status_info(msg.get("status"))
+        info = U.status_info(msg.get("status"), theme_style)
         self.msg = msg
         self._on_open = on_open
         self.recipient = msg.get("recipient", "")
@@ -165,7 +185,7 @@ class MessageRow(ButtonBehavior, MDBoxLayout):
 
     def update_data(self, msg: dict, theme_style: str = "Light"):
         self.msg = msg
-        info = U.status_info(msg.get("status"))
+        info = U.status_info(msg.get("status"), theme_style)
         self.recipient = msg.get("recipient", "")
         self.preview = U.shorten(msg.get("text", ""), 80)
         self.time_text = U.format_time(msg.get("created_at"))
@@ -213,7 +233,8 @@ class MessagesBox(MDBoxLayout):
             return
         for f in U.FILTERS:
             label = "All" if f == "all" else U.status_info(f)["label"]
-            btn = MDButton(MDButtonText(text=label), style="filled" if f == self.status_filter else "outlined")
+            btn = MDButton(MDButtonText(text=label), style="filled" if f == self.status_filter else "outlined",
+                           size_hint_y=None, height=dp(48))
             btn.bind(on_release=lambda _b, flt=f: self.set_filter(flt))
             self._chips[f] = btn
             box.add_widget(btn)
@@ -222,8 +243,14 @@ class MessagesBox(MDBoxLayout):
     def set_filter(self, flt: str):
         self.status_filter = flt
         for key, btn in self._chips.items():
-            btn.style = "filled" if key == flt else "outlined"
+            set_button_style(btn, "filled" if key == flt else "outlined")
         self.reload()
+
+    def clear_filters(self):
+        """Back to the unfiltered list (used by the 'No matching messages' action)."""
+        self.search_text = ""
+        self.ids.search_inp.text = ""
+        self.set_filter("all")
 
     def on_search_text(self, text: str):
         if text == self.search_text:
@@ -285,11 +312,8 @@ class MessagesBox(MDBoxLayout):
             self.range_text = ""
             if reset:
                 box.clear_widgets()
-                es = EmptyState(icon="alert-circle-outline", title="Could not load messages", subtitle=err)
-                retry = MDButton(MDButtonText(text="Retry"), style="tonal", pos_hint={"center_x": 0.5})
-                retry.bind(on_release=lambda *_: self.reload())
-                box.add_widget(es)
-                box.add_widget(retry)
+                box.add_widget(EmptyState(icon="alert-circle-outline", title="Could not load messages", subtitle=err,
+                                          action_text="Retry", action_callback=self.reload))
             return
 
         new_rows = data["rows"]
@@ -305,7 +329,9 @@ class MessagesBox(MDBoxLayout):
                 icon="magnify" if searching else "message-text-outline",
                 title="No matching messages" if searching else "No messages yet",
                 subtitle="Try a different search or filter." if searching
-                         else "Messages sent through the API will appear here."))
+                         else "Messages sent through the API will appear here.",
+                action_text="Clear search and filter" if searching else "",
+                action_callback=self.clear_filters if searching else None))
             return
 
         theme = self._theme()
@@ -347,15 +373,26 @@ class MessagesBox(MDBoxLayout):
 
     def export_csv(self):
         app = self._app()
-        try:
-            csv_data = self._db().export_messages_csv(limit=1000)
-            dest = os.path.join(app.config_dir, "opensms_export.csv")
-            with open(dest, "w", encoding="utf-8") as f:
-                f.write(csv_data)
-            Clipboard.copy(csv_data)
-            app.show_toast_msg("Exported messages to opensms_export.csv & clipboard")
-        except Exception as e:
-            app.show_toast_msg(f"Export error: {e}", is_error=True)
+        db = self._db()
+
+        def worker():
+            err = dest = None
+            try:
+                dest, _ = write_messages_csv(db, app.config_dir)
+            except Exception as e:
+                err = e
+
+            def done(dt):
+                if err is not None:
+                    app.show_toast_msg(f"Export error: {err}", is_error=True)
+                    return
+                # Message bodies and numbers go to a file shared on request, never to the system clipboard
+                if share_file(dest, "text/csv", "Export OpenSMS messages"):
+                    app.show_toast_msg("Exported messages. Choose where to send the file.")
+                else:
+                    app.show_toast_msg(f"Exported messages to {dest}")
+            Clock.schedule_once(done, 0)
+        Thread(target=worker, daemon=True).start()
 
     # ---------------------------------------------------------------- compose
     def show_compose_dialog(self, number: str = "", text: str = ""):
@@ -364,7 +401,7 @@ class MessagesBox(MDBoxLayout):
         if hasattr(app, "require_gateway_service") and not app.require_gateway_service():
             return
         number_field = MDTextField(
-            MDTextFieldHintText(text="Phone number (e.g. +94771234567)"),
+            MDTextFieldHintText(text="Phone number"),
             mode="outlined",
             input_type="tel",
             text=number,
@@ -390,7 +427,7 @@ class MessagesBox(MDBoxLayout):
         error = MDLabel(
             text="",
             theme_text_color="Custom",
-            text_color=(0.85, 0.25, 0.25, 1),
+            text_color=MDApp.get_running_app().ui.error,
             font_style="Label",
             role="medium",
             adaptive_height=True
@@ -419,7 +456,7 @@ class MessagesBox(MDBoxLayout):
         buttons = MDDialogButtonContainer(
             Widget(),
             MDButton(MDButtonText(text="Cancel"), style="text", on_release=app.txt_dialog_closer),
-            MDButton(MDButtonText(text="Review", theme_text_color="Custom", text_color="green"), style="text", on_release=review),
+            MDButton(MDButtonText(text="Review", theme_text_color="Custom", text_color=MDApp.get_running_app().ui.success), style="text", on_release=review),
             spacing="8dp",
         )
         app.show_text_dialog("New message", "Sent through the gateway queue, so it appears here with its real status.", content, buttons)
@@ -429,7 +466,7 @@ class MessagesBox(MDBoxLayout):
         sim_slot = app.config_template.get("sim_slot", -1) if hasattr(app, "config_template") else -1
         info = calculate_sms_segments(text)
         sent = {"done": False}
-        send_btn = MDButton(MDButtonText(text="Send", theme_text_color="Custom", text_color="green"), style="text")
+        send_btn = MDButton(MDButtonText(text="Send", theme_text_color="Custom", text_color=MDApp.get_running_app().ui.success), style="text")
 
         def do_send(*_):
             if sent["done"]:               # prevent duplicate submissions
@@ -470,12 +507,12 @@ class MessagesBox(MDBoxLayout):
             fresh = self._db().get_message(msg["id"]) or msg
         except Exception:
             parts, fresh = [], msg
-        info = U.status_info(fresh.get("status"))
+        info = U.status_info(fresh.get("status"), app.theme_style)
         text = "\n".join(f"{k}: {v}" for k, v in U.describe_message(fresh, parts))
-        buttons_list = [Widget()]
+        buttons_list = []
         if fresh.get("status") == "failed":
             buttons_list.append(
-                MDButton(MDButtonText(text="Resend", theme_text_color="Custom", text_color="orange"), style="text",
+                MDButton(MDButtonText(text="Resend", theme_text_color="Custom", text_color=app.ui.warning), style="text",
                          on_release=lambda *_: (app.txt_dialog_closer(), self.show_compose_dialog(fresh.get("recipient", ""), fresh.get("text", ""))))
             )
         buttons_list.append(
@@ -489,5 +526,5 @@ class MessagesBox(MDBoxLayout):
         buttons_list.append(
             MDButton(MDButtonText(text="Close"), style="text", on_release=app.txt_dialog_closer)
         )
-        buttons = MDDialogButtonContainer(*buttons_list, spacing="8dp")
+        buttons = stacked_actions(buttons_list)   # 3-4 actions: a wrapping grid, never a row that clips
         app.show_text_dialog(f"{info['label']} message", text, None, buttons)

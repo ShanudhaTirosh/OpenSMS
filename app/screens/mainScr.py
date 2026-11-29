@@ -3,6 +3,9 @@ from kivymd.uix.button import MDButton, MDButtonIcon, MDButtonText
 from kivymd.uix.scrollview import MDScrollView
 
 from kivy.lang import Builder
+import ui.kv  # noqa: F401  (KV globals SP_*, R_*, TOUCH)
+from ui.tokens import LIGHT
+from screens.components import MetricTile, StatusBadge  # noqa: F401 (registers the KV rules)
 from kivy.uix.widget import Widget
 from kivy.properties import StringProperty, NumericProperty, ObjectProperty, ColorProperty, BooleanProperty
 from kivy.metrics import dp, sp
@@ -14,8 +17,8 @@ Builder.load_string('''
     theme_bg_color: "Custom"
     md_bg_color: root.btn_colour
     size_hint_y: None
-    height: dp(52)
-    radius: [dp(26)]
+    height: dp(56)
+    radius: [dp(28)]
     MDButtonIcon:
         icon: root.btn_icon
         theme_icon_color: "Custom"
@@ -29,7 +32,7 @@ Builder.load_string('''
 
 <AppHomeBox>:
     orientation: 'vertical'
-    spacing: dp(8)
+    spacing: SP_SM
 
     MDScrollView:
         do_scroll_x: False
@@ -38,63 +41,48 @@ Builder.load_string('''
         MDBoxLayout:
             orientation: 'vertical'
             adaptive_height: True
-            spacing: dp(14)
-            padding: dp(8), dp(4), dp(8), dp(16)
+            spacing: SP_LG
+            padding: SP_SM, SP_XS, SP_SM, SP_LG
 
-            # Update Available Banner (Visible when GitHub release detected)
-            MDButton:
+            # Update Available Banner (Visible when GitHub release detected); wraps on narrow screens / large fonts
+            StatusBadge:
                 id: update_banner_btn
                 opacity: 1 if root.has_update else 0
                 disabled: not root.has_update
-                size_hint_y: None
-                height: dp(48) if root.has_update else 0
-                size_hint_x: 1
-                style: "tonal"
-                theme_bg_color: "Custom"
-                md_bg_color: [0.15, 0.45, 0.95, 0.18] if app.theme_style == "Light" else [0.2, 0.5, 0.95, 0.35]
+                height: max(self.minimum_height, TOUCH) if root.has_update else 0
+                text: root.update_banner_text
+                icon: "cloud-download"
+                tone_color: app.ui.info
+                bg_color: app.ui.info_bg
                 on_release: app.open_update_dialog_from_banner()
-
-                MDButtonIcon:
-                    icon: "cloud-download"
-                    theme_icon_color: "Custom"
-                    icon_color: [0.2, 0.55, 0.98, 1]
-                    pos_hint: {"center_y": 0.5}
-
-                MDButtonText:
-                    text: root.update_banner_text
-                    font_style: "Label"
-                    role: "medium"
-                    theme_text_color: "Custom"
-                    text_color: [0.15, 0.45, 0.95, 1] if app.theme_style == "Light" else [0.5, 0.8, 1, 1]
-                    pos_hint: {"center_y": 0.5}
 
             # Gateway Hero Status Card
             MDBoxLayout:
                 orientation: 'vertical'
                 adaptive_height: True
-                radius: [dp(20)]
-                padding: dp(18)
-                spacing: dp(12)
+                radius: [R_LG]
+                padding: SP_LG
+                spacing: SP_MD
                 theme_bg_color: "Custom"
-                md_bg_color: [0.06, 0.18, 0.36, 0.14] if app.theme_style == "Light" else [0.12, 0.18, 0.30, 0.8]
+                md_bg_color: app.ui.header
 
                 # Status Header Row
                 MDBoxLayout:
                     orientation: 'horizontal'
                     adaptive_height: True
-                    spacing: dp(10)
+                    spacing: SP_MD
 
                     MDButtonIcon:
                         id: status_icon
                         icon: "check-circle" if root.is_online else "cellphone-wireless"
                         theme_icon_color: "Custom"
-                        icon_color: [0.1, 0.75, 0.35, 1] if root.is_online else [0.85, 0.55, 0.1, 1]
+                        icon_color: app.ui.success if root.is_online else app.ui.warning
                         pos_hint: {"center_y": 0.5}
 
                     MDBoxLayout:
                         orientation: 'vertical'
                         adaptive_height: True
-                        spacing: dp(2)
+                        spacing: SP_XS
 
                         MDLabel:
                             id: api_srv_lbl
@@ -126,35 +114,16 @@ Builder.load_string('''
                 MDBoxLayout:
                     orientation: 'vertical'
                     adaptive_height: True
-                    spacing: dp(6)
+                    spacing: SP_SM
 
                     # Tailscale Mesh Indicator Badge (Tap to view Mesh setup)
-                    MDButton:
-                        id: ts_badge_btn
-                        style: "outlined"
-                        theme_bg_color: "Custom"
-                        md_bg_color: [0.93, 0.98, 0.94, 1] if root.has_tailscale else ([0.98, 0.93, 0.93, 1] if app.theme_style == "Light" else [0.24, 0.16, 0.16, 1])
-                        theme_line_color: "Custom"
-                        line_color: [0.3, 0.75, 0.4, 0.7] if root.has_tailscale else ([0.85, 0.35, 0.35, 0.7] if app.theme_style == "Light" else [0.65, 0.28, 0.28, 0.7])
+                    StatusBadge:
+                        id: ts_chip_lbl
+                        text: "Tailscale Mesh: Connected" if root.has_tailscale else "Tailscale: Not detected (Tap to setup)"
+                        icon: "shield-check" if root.has_tailscale else "shield-off"
+                        tone_color: app.ui.success if root.has_tailscale else app.ui.error
+                        bg_color: app.ui.success_bg if root.has_tailscale else app.ui.error_bg
                         on_release: app.goto_tailscale_screen()
-                        adaptive_height: True
-                        size_hint_x: 1
-
-                        MDButtonIcon:
-                            id: ts_chip_icon
-                            icon: "shield-check" if root.has_tailscale else "shield-off"
-                            theme_icon_color: "Custom"
-                            icon_color: [0.12, 0.65, 0.28, 1] if root.has_tailscale else ([0.82, 0.18, 0.18, 1] if app.theme_style == "Light" else [0.98, 0.45, 0.45, 1])
-                            pos_hint: {"center_y": 0.5}
-
-                        MDButtonText:
-                            id: ts_chip_lbl
-                            text: "Tailscale Mesh: Connected" if root.has_tailscale else "Tailscale: Not detected (Tap to setup)"
-                            font_style: "Label"
-                            role: "medium"
-                            theme_text_color: "Custom"
-                            text_color: [0.12, 0.55, 0.22, 1] if root.has_tailscale else ([0.78, 0.12, 0.12, 1] if app.theme_style == "Light" else [0.98, 0.55, 0.55, 1])
-                            pos_hint: {"center_y": 0.5}
 
                     MDLabel:
                         text: "Active Network Addresses (Wi-Fi / VPN / LAN):"
@@ -179,16 +148,16 @@ Builder.load_string('''
                         adaptive_height: True
 
                 # Quick Copy Action Row
-                MDBoxLayout:
-                    orientation: 'horizontal'
+                MDGridLayout:
+                    cols: 2 if root.width >= dp(360) * FS else 1
                     adaptive_height: True
-                    spacing: dp(8)
+                    spacing: SP_SM
                     size_hint_x: 1
 
                     MDButton:
                         style: "outlined"
                         size_hint_x: 0.5
-                        height: dp(42)
+                        height: TOUCH
                         on_release: app.copy_endpoint_url()
                         MDButtonIcon:
                             icon: "content-copy"
@@ -198,7 +167,7 @@ Builder.load_string('''
                     MDButton:
                         style: "outlined"
                         size_hint_x: 0.5
-                        height: dp(42)
+                        height: TOUCH
                         on_release: app.copy_curl_example()
                         MDButtonIcon:
                             icon: "code-tags"
@@ -209,95 +178,35 @@ Builder.load_string('''
             MDBoxLayout:
                 orientation: 'horizontal'
                 adaptive_height: True
-                spacing: dp(8)
+                spacing: SP_SM
 
-                # Sent Today Dashlet
-                MDBoxLayout:
-                    orientation: 'vertical'
-                    adaptive_height: True
-                    radius: [dp(14)]
-                    padding: dp(12)
-                    spacing: dp(4)
-                    theme_bg_color: "Custom"
-                    md_bg_color: [0.1, 0.65, 0.35, 0.12] if app.theme_style == "Light" else [0.1, 0.55, 0.3, 0.35]
+                MetricTile:
+                    id: metric_sent_today
+                    label: "Sent Today"
+                    value: root.metric_sent_today
+                    tone: "success"
 
-                    MDLabel:
-                        text: "Sent Today"
-                        font_style: "Label"
-                        role: "small"
-                        theme_text_color: "Secondary"
-                        adaptive_height: True
+                MetricTile:
+                    id: metric_success_rate
+                    label: "Success Rate"
+                    value: root.metric_success_rate
+                    tone: "info"
 
-                    MDLabel:
-                        id: metric_sent_today_lbl
-                        text: root.metric_sent_today
-                        font_style: "Title"
-                        role: "large"
-                        theme_text_color: "Custom"
-                        text_color: [0.1, 0.65, 0.3, 1] if app.theme_style == "Light" else [0.25, 0.85, 0.45, 1]
-                        adaptive_height: True
-
-                # Success Rate Dashlet
-                MDBoxLayout:
-                    orientation: 'vertical'
-                    adaptive_height: True
-                    radius: [dp(14)]
-                    padding: dp(12)
-                    spacing: dp(4)
-                    theme_bg_color: "Custom"
-                    md_bg_color: [0.15, 0.45, 0.85, 0.12] if app.theme_style == "Light" else [0.15, 0.35, 0.7, 0.35]
-
-                    MDLabel:
-                        text: "Success Rate"
-                        font_style: "Label"
-                        role: "small"
-                        theme_text_color: "Secondary"
-                        adaptive_height: True
-
-                    MDLabel:
-                        id: metric_success_rate_lbl
-                        text: root.metric_success_rate
-                        font_style: "Title"
-                        role: "large"
-                        theme_text_color: "Custom"
-                        text_color: [0.15, 0.45, 0.85, 1] if app.theme_style == "Light" else [0.45, 0.75, 1, 1]
-                        adaptive_height: True
-
-                # Queue Depth Dashlet
-                MDBoxLayout:
-                    orientation: 'vertical'
-                    adaptive_height: True
-                    radius: [dp(14)]
-                    padding: dp(12)
-                    spacing: dp(4)
-                    theme_bg_color: "Custom"
-                    md_bg_color: [0.85, 0.55, 0.1, 0.12] if app.theme_style == "Light" else [0.75, 0.45, 0.1, 0.35]
-
-                    MDLabel:
-                        text: "Queue Depth"
-                        font_style: "Label"
-                        role: "small"
-                        theme_text_color: "Secondary"
-                        adaptive_height: True
-
-                    MDLabel:
-                        id: metric_queue_lbl
-                        text: root.metric_queue
-                        font_style: "Title"
-                        role: "large"
-                        theme_text_color: "Custom"
-                        text_color: [0.85, 0.55, 0.1, 1] if app.theme_style == "Light" else [1, 0.75, 0.3, 1]
-                        adaptive_height: True
+                MetricTile:
+                    id: metric_queue
+                    label: "Queue Depth"
+                    value: root.metric_queue
+                    tone: "warning"
 
             # Quick Operations & Tools Card
             MDBoxLayout:
                 orientation: 'vertical'
                 adaptive_height: True
-                radius: [dp(16)]
-                padding: dp(14)
-                spacing: dp(10)
+                radius: [R_LG]
+                padding: SP_LG
+                spacing: SP_MD
                 theme_bg_color: "Custom"
-                md_bg_color: [0.08, 0.16, 0.32, 0.08] if app.theme_style == "Light" else [0.12, 0.18, 0.28, 0.5]
+                md_bg_color: app.ui.card
 
                 MDLabel:
                     text: "Quick Operations"
@@ -306,15 +215,15 @@ Builder.load_string('''
                     adaptive_height: True
 
                 MDGridLayout:
-                    cols: 2
+                    cols: 2 if root.width >= dp(400) * FS else 1   # two ~160 dp buttons + gaps need about 390 dp
                     adaptive_height: True
-                    spacing: dp(8)
+                    spacing: SP_SM
                     size_hint_x: 1
 
                     MDButton:
                         style: "tonal"
                         size_hint_x: 0.5
-                        height: dp(44)
+                        height: TOUCH
                         on_release: app.show_test_sms_dialog()
                         MDButtonIcon:
                             icon: "send"
@@ -324,7 +233,7 @@ Builder.load_string('''
                     MDButton:
                         style: "tonal"
                         size_hint_x: 0.5
-                        height: dp(44)
+                        height: TOUCH
                         on_release: app.show_quick_connect_dialog()
                         MDButtonIcon:
                             icon: "link-variant"
@@ -334,7 +243,7 @@ Builder.load_string('''
                     MDButton:
                         style: "tonal"
                         size_hint_x: 0.5
-                        height: dp(44)
+                        height: TOUCH
                         on_release: app.goto_tailscale_screen()
                         MDButtonIcon:
                             icon: "shield-account-outline"
@@ -344,7 +253,7 @@ Builder.load_string('''
                     MDButton:
                         style: "tonal"
                         size_hint_x: 0.5
-                        height: dp(44)
+                        height: TOUCH
                         on_release: app.check_for_updates_manually()
                         MDButtonIcon:
                             icon: "cloud-search-outline"
@@ -353,7 +262,7 @@ Builder.load_string('''
 
             Widget:
                 size_hint_y: None
-                height: dp(10)
+                height: SP_MD
 ''')
 
 class AppHomeBox(MDBoxLayout):
@@ -368,4 +277,4 @@ class AppHomeBox(MDBoxLayout):
 class ButtonControl(MDButton):
     btn_icon = StringProperty("play")
     btn_txt = StringProperty("Start Server")
-    btn_colour = ColorProperty([0.12, 0.68, 0.38, 1.0])
+    btn_colour = ColorProperty(list(LIGHT.go))

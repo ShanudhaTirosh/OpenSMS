@@ -6,6 +6,7 @@ OpenSMS - Python-for-Android Patch Helper
    AndroidManifest.tmpl.xml so in-app APK updates install smoothly via FileProvider.
 """
 import os
+import re
 import sys
 
 
@@ -20,6 +21,13 @@ FILE_PROVIDER_XML = """
                 android:resource="@xml/file_paths" />
         </provider>
     </application>"""
+
+
+def enable_predictive_back(tmpl_content: str) -> str:
+    """Opt the app in to Android's predictive back (adds android:enableOnBackInvokedCallback to <application>). Idempotent."""
+    if "enableOnBackInvokedCallback" in tmpl_content:
+        return tmpl_content
+    return re.sub(r"<application\b", '<application android:enableOnBackInvokedCallback="true"', tmpl_content, count=1)
 
 
 def patch_p4a(p4a_dir: str):
@@ -69,6 +77,13 @@ def patch_p4a(p4a_dir: str):
                 try:
                     with open(tmpl_path, "r", encoding="utf-8") as f:
                         tmpl_content = f.read()
+                    if os.environ.get("OPENSMS_PREDICTIVE_BACK") == "1":
+                        opted_in = enable_predictive_back(tmpl_content)
+                        if opted_in != tmpl_content:
+                            tmpl_content = opted_in
+                            with open(tmpl_path, "w", encoding="utf-8") as f:
+                                f.write(tmpl_content)
+                            print(f"[patch_p4a] Enabled predictive back in {tmpl_path}.")
                     if "androidx.core.content.FileProvider" not in tmpl_content and "</application>" in tmpl_content:
                         tmpl_content = tmpl_content.replace("</application>", FILE_PROVIDER_XML, 1)
                         with open(tmpl_path, "w", encoding="utf-8") as f:
