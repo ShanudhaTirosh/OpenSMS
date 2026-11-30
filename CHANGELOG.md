@@ -2,6 +2,11 @@
 
 ## Changes
 
+### 0.5.7 (2026-11-30)
+
+- **Fix Android Startup Crash**: Applied the `MDNavigationLayout.add_widget` compatibility patch on Android as well as desktop platforms in `app/main.py` (previously gated behind `platform != "android"`), preventing `NavigationLayoutException` on app launch when loading `main_layout.kv`.
+- **Monotonic Version Code (507)**: Incremented `android.numeric_version` to `507` in `app/buildozer.spec` for seamless in-place upgrades over `v0.5.6`.
+
 ### 0.5.6 (2026-11-29)
 
 #### Complete App Modernization (Option A - Stages 0–7)

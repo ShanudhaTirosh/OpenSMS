@@ -105,3 +105,11 @@ def test_build_only_images_are_not_bundled_as_app_assets():
         assert ".png" not in path.read_text(encoding="utf-8"), path.name
     for key in ("icon.filename", "presplash.filename", "icon.adaptive_foreground.filename", "icon.adaptive_background.filename"):
         assert re.search(rf"^{re.escape(key)}\s*=\s*%\(source\.dir\)s/data/images/", SPEC, re.M), key
+
+
+def test_navigation_layout_patch_runs_on_android():
+    """MDNavigationBar sits inside MDNavigationLayout in main_layout.kv, so the add_widget patch must run on Android too."""
+    src = (APP / "main.py").read_text(encoding="utf-8")
+    m = re.search(r"^(\s*)_orig_nav_add\s*=", src, re.M)
+    assert m is not None, "_orig_nav_add patch missing from app/main.py"
+    assert len(m.group(1)) <= 4, f"_orig_nav_add must not be gated behind else/platform!=android (indent={len(m.group(1))})"

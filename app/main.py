@@ -79,17 +79,19 @@ if platform == "android":
 else:
     from services.appSvc import app_service_thread
     from services.pathMgr import get_user_data_dir
-    try:
-        from kivy.uix.floatlayout import FloatLayout
-        import kivymd.uix.navigationdrawer.navigationdrawer as nd
-        _orig_nav_add = nd.MDNavigationLayout.add_widget
-        nd.MDNavigationLayout.add_widget = lambda self, w, index=0, canvas=None: (
-            FloatLayout.add_widget(self, w, index, canvas)
-            if isinstance(w, MDNavigationBar)
-            else _orig_nav_add(self, w, index, canvas)
-        )
-    except Exception:
-        pass
+
+# Allow MDNavigationBar inside MDNavigationLayout on all platforms (including Android)
+try:
+    from kivy.uix.floatlayout import FloatLayout
+    import kivymd.uix.navigationdrawer.navigationdrawer as nd
+    _orig_nav_add = nd.MDNavigationLayout.add_widget
+    nd.MDNavigationLayout.add_widget = lambda self, w, index=0, canvas=None: (
+        FloatLayout.add_widget(self, w, index, canvas)
+        if isinstance(w, MDNavigationBar)
+        else _orig_nav_add(self, w, index, canvas)
+    )
+except Exception:
+    pass
 
 # Local classes
 class BaseMDNavigationItem(MDNavigationItem):
